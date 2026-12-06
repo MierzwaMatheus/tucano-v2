@@ -19,10 +19,18 @@ interface Props {
   onClose: () => void;
 }
 
+/** Competência depois do mês atual: fica desmarcada por padrão. */
+function isFutureMonth(t: Doc<"transactions">): boolean {
+  const now = new Date();
+  const current = now.getFullYear() * 12 + now.getMonth();
+  return t.competenceYear * 12 + (t.competenceMonth - 1) > current;
+}
+
 export function PixPayModal({ contact, expenses, onClose }: Props) {
   const [selected, setSelected] = useState<Set<Id<"transactions">>>(
-    () => new Set(expenses.map((t) => t._id)),
+    () => new Set(expenses.filter((t) => !isFutureMonth(t)).map((t) => t._id)),
   );
+  const hasFuture = expenses.some(isFutureMonth);
   const [description, setDescription] = useState("");
   const [qrUrl, setQrUrl] = useState("");
   const [copied, setCopied] = useState(false);
@@ -118,6 +126,12 @@ export function PixPayModal({ contact, expenses, onClose }: Props) {
             {formatBRL(totalCents)}
           </div>
         </div>
+
+        {hasFuture && (
+          <p className="text-xs text-text-muted text-center">
+            Meses futuros começam desmarcados. Marque os que quiser incluir.
+          </p>
+        )}
 
         <ul className="space-y-1.5" aria-label="Despesas pendentes">
           {expenses.map((t) => (
