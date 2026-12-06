@@ -289,6 +289,33 @@ export const editTransaction = mutation({
       patch.contactId = contactId === null ? undefined : contactId;
     }
     await ctx.db.patch(id, patch);
+
+    // O contato é da série inteira (recorrente ou parcelada), não de uma ocorrência.
+    if (contactId !== undefined) {
+      const tx = await ctx.db.get(id);
+      const groupId = tx?.recurringGroupId ?? tx?.installmentGroupId;
+      if (tx && groupId) {
+        const siblings = await ctx.db
+          .query("transactions")
+          .withIndex(
+            tx.recurringGroupId ? "by_recurring_group" : "by_installment_group",
+            (q) =>
+              tx.recurringGroupId
+                ? q.eq("recurringGroupId", groupId)
+                : q.eq("installmentGroupId", groupId),
+          )
+          .collect();
+        await Promise.all(
+          siblings
+            .filter((t) => t._id !== id && t.userId === userId)
+            .map((t) =>
+              ctx.db.patch(t._id, {
+                contactId: contactId === null ? undefined : contactId,
+              }),
+            ),
+        );
+      }
+    }
   },
 });
 

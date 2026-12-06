@@ -159,6 +159,65 @@ describe("transactions com contato", () => {
     expect((await t.run((c) => c.db.get(txId))).contactId).toBeUndefined();
   });
 
+  test("editTransaction aplica o contato a toda a série recorrente ou parcelada", async () => {
+    const { t, a, asA } = await setup();
+    const joao = await asA.mutation(api.contacts.create, { name: "João" });
+    const maria = await asA.mutation(api.contacts.create, { name: "Maria" });
+    const ids = await t.run(async (c) => {
+      const out = [];
+      for (const m of [1, 2, 3]) {
+        out.push(
+          await c.db.insert(
+            "transactions",
+            tx(a, undefined, {
+              recurringGroupId: "g1",
+              isRecurring: true,
+              competenceMonth: m,
+            }),
+          ),
+        );
+      }
+      out.push(
+        await c.db.insert(
+          "transactions",
+          tx(a, undefined, { recurringGroupId: "g2" }),
+        ),
+      );
+      return out;
+    });
+
+    await asA.mutation(api.transactions.editTransaction, {
+      id: ids[1],
+      contactId: joao,
+    });
+    const contatos = async () =>
+      t.run(async (c) =>
+        Promise.all(
+          ids.map(async (i) => (await c.db.get(i)).contactId ?? null),
+        ),
+      );
+    expect(await contatos()).toEqual([joao, joao, joao, null]);
+
+    await asA.mutation(api.transactions.editTransaction, {
+      id: ids[0],
+      contactId: maria,
+    });
+    expect(await contatos()).toEqual([maria, maria, maria, null]);
+
+    await asA.mutation(api.transactions.editTransaction, {
+      id: ids[2],
+      contactId: null,
+    });
+    expect(await contatos()).toEqual([null, null, null, null]);
+
+    // editar só o nome não mexe nas outras ocorrências
+    await asA.mutation(api.transactions.editTransaction, {
+      id: ids[0],
+      name: "Novo",
+    });
+    expect((await t.run((c) => c.db.get(ids[1]))).name).toBe("Item");
+  });
+
   test("markManyPaid paga todas e recusa transação de outro usuário", async () => {
     const { t, a, b, asA } = await setup();
     const ids = await t.run(async (c) => [
