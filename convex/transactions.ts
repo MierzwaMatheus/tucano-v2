@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, DatabaseReader } from "./_generated/server";
+import { Doc } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
 
 export function generateId(): string {
@@ -25,6 +26,41 @@ export function getCompetence(
   }
 
   return { competenceMonth: month, competenceYear: year };
+}
+
+export const RENEWAL_MONTHS = 12;
+
+export interface Renewal {
+  id: Doc<"transactions">["_id"];
+  name: string;
+  month: number;
+  year: number;
+}
+
+/**
+ * Se `tx` é a última ocorrência de uma recorrência mensal, devolve o que o app
+ * precisa para oferecer a renovação. Parcelas (installmentGroupId) não renovam.
+ */
+export async function findRenewal(
+  db: DatabaseReader,
+  tx: Doc<"transactions">,
+): Promise<Renewal | null> {
+  const groupId = tx.recurringGroupId;
+  if (!groupId || tx.installmentGroupId) return null;
+  const siblings = await db
+    .query("transactions")
+    .withIndex("by_recurring_group", (q) => q.eq("recurringGroupId", groupId))
+    .collect();
+  const key = (t: Doc<"transactions">) =>
+    t.competenceYear * 12 + t.competenceMonth;
+  const last = siblings.reduce((a, b) => (key(b) > key(a) ? b : a), tx);
+  if (last._id !== tx._id) return null;
+  return {
+    id: tx._id,
+    name: tx.name,
+    month: tx.competenceMonth,
+    year: tx.competenceYear,
+  };
 }
 
 export const listByPeriod = query({
@@ -257,9 +293,62 @@ export const toggleStatus = mutation({
     const tx = await ctx.db.get(args.id);
     if (!tx) throw new Error("Transação não encontrada");
 
-    await ctx.db.patch(args.id, {
-      status: tx.status === "paid" ? "pending" : "paid",
-    });
+    const nextStatus = tx.status === "paid" ? "pending" : "paid";
+    await ctx.db.patch(args.id, { status: nextStatus });
+
+    // Fechou a última ocorrência de uma recorrência: o app oferece renovar.
+    return {
+      renewal:
+        nextStatus === "paid" && tx.userId === userId
+          ? await findRenewal(ctx.db, tx)
+          : null,
+    };
+  },
+});
+
+export const renewRecurring = mutation({
+  args: { id: v.id("transactions") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Não autenticado");
+
+    const tx = await ctx.db.get(args.id);
+    if (!tx || tx.userId !== userId)
+      throw new Error("Transação não encontrada");
+    // só renova se ainda é a última da série (evita renovar duas vezes)
+    if (!(await findRenewal(ctx.db, tx)))
+      throw new Error("Esta recorrência não está no último mês");
+
+    let month = tx.competenceMonth;
+    let year = tx.competenceYear;
+    for (let i = 0; i < RENEWAL_MONTHS; i++) {
+      month++;
+      if (month > 12) {
+        month = 1;
+        year++;
+      }
+      await ctx.db.insert("transactions", {
+        userId,
+        type: tx.type,
+        name: tx.name,
+        description: tx.description,
+        amountCents: tx.amountCents,
+        date: tx.date,
+        categoryId: tx.categoryId,
+        status: "pending",
+        isCredit: tx.isCredit,
+        creditCardId: tx.creditCardId,
+        contactId: tx.contactId,
+        isRecurring: true,
+        isSubscription: tx.isSubscription,
+        recurringGroupId: tx.recurringGroupId,
+        includeInStats: tx.includeInStats,
+        competenceMonth: month,
+        competenceYear: year,
+        createdAt: Date.now(),
+      });
+    }
+    return { created: RENEWAL_MONTHS, untilMonth: month, untilYear: year };
   },
 });
 
@@ -333,7 +422,15 @@ export const markManyPaid = mutation({
     await Promise.all(
       args.ids.map((id) => ctx.db.patch(id, { status: "paid" })),
     );
-    return args.ids.length;
+
+    const renewals: Renewal[] = [];
+    for (const tx of txs) {
+      if (!tx || tx.status === "paid") continue; // já estava paga: nada fechou agora
+      const paid = { ...tx, status: "paid" as const };
+      const renewal = await findRenewal(ctx.db, paid);
+      if (renewal) renewals.push(renewal);
+    }
+    return { count: args.ids.length, renewals };
   },
 });
 

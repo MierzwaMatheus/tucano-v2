@@ -233,9 +233,121 @@ describe("transactions com contato", () => {
     ).rejects.toThrow();
     expect((await t.run((c) => c.db.get(ids[0]))).status).toBe("pending");
 
-    expect(await asA.mutation(api.transactions.markManyPaid, { ids })).toBe(2);
+    const res = await asA.mutation(api.transactions.markManyPaid, { ids });
+    expect(res.count).toBe(2);
+    expect(res.renewals).toEqual([]);
     for (const id of ids) {
       expect((await t.run((c) => c.db.get(id))).status).toBe("paid");
     }
+  });
+});
+
+describe("renovação de recorrência", () => {
+  async function serie(t, a, extra = {}) {
+    return t.run(async (c) => {
+      const out = [];
+      for (const m of [11, 12]) {
+        out.push(
+          await c.db.insert(
+            "transactions",
+            tx(a, undefined, {
+              recurringGroupId: "g1",
+              isRecurring: true,
+              competenceMonth: m,
+              competenceYear: 2026,
+              ...extra,
+            }),
+          ),
+        );
+      }
+      return out;
+    });
+  }
+
+  test("oferece renovar só ao fechar a última ocorrência", async () => {
+    const { t, a, asA } = await setup();
+    const [nov, dez] = await serie(t, a);
+
+    const r1 = await asA.mutation(api.transactions.toggleStatus, { id: nov });
+    expect(r1.renewal).toBeNull();
+
+    const r2 = await asA.mutation(api.transactions.toggleStatus, { id: dez });
+    expect(r2.renewal).toMatchObject({ id: dez, month: 12, year: 2026 });
+
+    // reabrir (voltar a pendente) não oferece
+    const r3 = await asA.mutation(api.transactions.toggleStatus, { id: dez });
+    expect(r3.renewal).toBeNull();
+  });
+
+  test("parcela de cartão e transação avulsa não renovam", async () => {
+    const { t, a, asA } = await setup();
+    const parcela = await t.run((c) =>
+      c.db.insert(
+        "transactions",
+        tx(a, undefined, {
+          installmentGroupId: "p1",
+          installmentNumber: 3,
+          totalInstallments: 3,
+        }),
+      ),
+    );
+    const avulsa = await t.run((c) =>
+      c.db.insert("transactions", tx(a, undefined)),
+    );
+    expect(
+      (await asA.mutation(api.transactions.toggleStatus, { id: parcela }))
+        .renewal,
+    ).toBeNull();
+    expect(
+      (await asA.mutation(api.transactions.toggleStatus, { id: avulsa }))
+        .renewal,
+    ).toBeNull();
+  });
+
+  test("renewRecurring cria 12 meses seguintes, mantém contato e não renova duas vezes", async () => {
+    const { t, a, asA } = await setup();
+    const joao = await asA.mutation(api.contacts.create, { name: "João" });
+    const [, dez] = await serie(t, a, { contactId: joao, amountCents: 50000 });
+
+    const res = await asA.mutation(api.transactions.renewRecurring, {
+      id: dez,
+    });
+    expect(res).toEqual({ created: 12, untilMonth: 12, untilYear: 2027 });
+
+    const todas = await t.run((c) =>
+      c.db
+        .query("transactions")
+        .withIndex("by_recurring_group", (q) => q.eq("recurringGroupId", "g1"))
+        .collect(),
+    );
+    expect(todas).toHaveLength(14);
+    const novas = todas.filter(
+      (x) =>
+        x.competenceYear === 2027 ||
+        (x.competenceYear === 2026 && x.competenceMonth > 12),
+    );
+    expect(novas).toHaveLength(12);
+    expect(
+      novas.every(
+        (x) =>
+          x.status === "pending" &&
+          x.contactId === joao &&
+          x.amountCents === 50000,
+      ),
+    ).toBe(true);
+
+    await expect(
+      asA.mutation(api.transactions.renewRecurring, { id: dez }),
+    ).rejects.toThrow();
+  });
+
+  test("markManyPaid devolve as recorrências que acabaram de fechar", async () => {
+    const { t, a, asA } = await setup();
+    const [nov, dez] = await serie(t, a);
+    const res = await asA.mutation(api.transactions.markManyPaid, {
+      ids: [nov, dez],
+    });
+    expect(res.renewals).toHaveLength(1);
+    expect(res.renewals[0].id).toBe(dez);
   });
 });
