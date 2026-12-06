@@ -103,6 +103,17 @@ describe("contacts", () => {
     const j = list.find((c) => c.name === "João");
     expect(j.pendingExpenseCents).toBe(3500);
     expect(j.pendingExpenseCount).toBe(2);
+    expect(j.periodExpenseCents).toBe(3500);
+
+    // período atual = até o mês informado (atrasados entram, futuros não)
+    const ate = await asA.query(api.contacts.list, {
+      upToMonth: 5,
+      upToYear: 2026,
+    });
+    const j2 = ate.find((c) => c.name === "João");
+    expect(j2.pendingExpenseCents).toBe(3500);
+    expect(j2.periodExpenseCents).toBe(1000);
+    expect(j2.periodExpenseCount).toBe(1);
   });
 });
 
