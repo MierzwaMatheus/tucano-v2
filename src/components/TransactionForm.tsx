@@ -24,6 +24,7 @@ interface FormState {
   status: "pending" | "paid";
   isCredit: boolean;
   creditCardId: string;
+  contactId: string;
   isRecurring: boolean;
   isSubscription: boolean;
   installments: string;
@@ -41,6 +42,7 @@ interface TransactionFormProps {
     color?: string;
   }>;
   creditCards: Array<{ _id: Id<"creditCards">; name: string }>;
+  contacts: Array<{ _id: Id<"contacts">; name: string }>;
   onSubmit: () => void;
   isEditing?: boolean;
 }
@@ -50,6 +52,7 @@ export const TransactionForm = React.memo(function TransactionForm({
   setForm,
   availableCategories,
   creditCards,
+  contacts,
   onSubmit,
   isEditing = false,
 }: TransactionFormProps): React.ReactElement {
@@ -149,6 +152,28 @@ export const TransactionForm = React.memo(function TransactionForm({
         placeholder={CATEGORY_SELECT.NO_CATEGORY}
         label={FORM_LABELS.CATEGORY}
       />
+
+      <div>
+        <label
+          htmlFor="transaction-contact"
+          className="block text-sm font-medium text-text-secondary mb-1"
+        >
+          Contato (opcional)
+        </label>
+        <select
+          id="transaction-contact"
+          className="w-full px-3 py-2.5 rounded-input bg-surface-elevated border border-border text-text-primary focus:border-accent outline-none"
+          value={form.contactId}
+          onChange={(e) => setForm({ ...form, contactId: e.target.value })}
+        >
+          <option value="">Sem contato</option>
+          {contacts.map((c) => (
+            <option key={c._id} value={c._id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <div>
         <label

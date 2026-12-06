@@ -1,6 +1,16 @@
 import { useState, useRef, ChangeEvent } from "react";
 import { useSettings } from "../hooks/useSettings";
-import { User, Upload, Trash2, X, Save, Lock } from "lucide-react";
+import { Link } from "react-router-dom";
+import {
+  User,
+  Upload,
+  Trash2,
+  X,
+  Save,
+  Lock,
+  Tag,
+  ChevronRight,
+} from "lucide-react";
 
 export function SettingsPage() {
   const {
@@ -169,6 +179,17 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <Link
+        to="/categories"
+        className="flex items-center justify-between bg-surface-card rounded-card border border-border-subtle p-6 mb-4 hover:bg-surface-elevated transition-colors"
+      >
+        <span className="flex items-center gap-3 text-text-primary font-semibold">
+          <Tag size={18} className="text-accent" />
+          Categorias
+        </span>
+        <ChevronRight size={18} className="text-text-muted" />
+      </Link>
 
       <section className="bg-surface-card rounded-card border border-border-subtle p-6">
         <h2 className="text-lg font-semibold text-text-primary mb-4">

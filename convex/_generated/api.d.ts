@@ -11,6 +11,7 @@
 import type * as aiAgent from "../aiAgent.js";
 import type * as auth from "../auth.js";
 import type * as categories from "../categories.js";
+import type * as contacts from "../contacts.js";
 import type * as creditCards from "../creditCards.js";
 import type * as dashboard from "../dashboard.js";
 import type * as http from "../http.js";
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   aiAgent: typeof aiAgent;
   auth: typeof auth;
   categories: typeof categories;
+  contacts: typeof contacts;
   creditCards: typeof creditCards;
   dashboard: typeof dashboard;
   http: typeof http;

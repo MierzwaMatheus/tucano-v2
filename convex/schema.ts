@@ -14,6 +14,23 @@ const applicationTables = {
     .index("by_name", ["name"])
     .index("by_telegram_id", ["telegramId"]),
 
+  contacts: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    pixKey: v.optional(v.string()),
+    pixKeyType: v.optional(
+      v.union(
+        v.literal("cpf"),
+        v.literal("cnpj"),
+        v.literal("phone"),
+        v.literal("email"),
+        v.literal("random"),
+      ),
+    ),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   userPhotos: defineTable({
     userId: v.id("users"),
     storageId: v.id("_storage"),
@@ -86,6 +103,7 @@ const applicationTables = {
     status: v.union(v.literal("pending"), v.literal("paid")),
     isCredit: v.boolean(),
     creditCardId: v.optional(v.id("creditCards")),
+    contactId: v.optional(v.id("contacts")),
     installmentGroupId: v.optional(v.string()),
     installmentNumber: v.optional(v.number()),
     totalInstallments: v.optional(v.number()),
@@ -104,6 +122,7 @@ const applicationTables = {
       "competenceYear",
       "competenceMonth",
     ])
+    .index("by_user_contact_status", ["userId", "contactId", "status"])
     .index("by_recurring_group", ["recurringGroupId"])
     .index("by_installment_group", ["installmentGroupId"])
     .index("by_card_period", [
