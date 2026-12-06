@@ -7,6 +7,10 @@ import { formatBRL } from "../lib/currency";
 import { MonthNavigator } from "../components/MonthNavigator";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
+  RenewRecurringDialog,
+  Renewal,
+} from "../components/RenewRecurringDialog";
+import {
   FloatingActionButton,
   ResponsiveModal,
 } from "../components/FloatingActionButton";
@@ -40,6 +44,7 @@ export function CardsPage() {
   const createCard = useMutation(api.creditCards.create);
   const disableCard = useMutation(api.creditCards.disable);
   const payFatura = useMutation(api.creditCards.payFatura);
+  const [renewals, setRenewals] = useState<Renewal[]>([]);
 
   const fatura =
     useQuery(
@@ -181,7 +186,14 @@ export function CardsPage() {
             />
             {faturaUnpaid.length > 0 && (
               <button
-                onClick={() => payFatura({ cardId: selectedCard, month, year })}
+                onClick={async () => {
+                  const result = await payFatura({
+                    cardId: selectedCard,
+                    month,
+                    year,
+                  });
+                  setRenewals(result.renewals);
+                }}
                 className="text-sm bg-accent text-surface-page px-3 py-1.5 rounded-button hover:bg-accent-hover transition-colors"
               >
                 Pagar fatura
@@ -382,6 +394,14 @@ export function CardsPage() {
             </button>
           </div>
         </ResponsiveModal>
+      )}
+
+      {renewals.length > 0 && (
+        <RenewRecurringDialog
+          key={renewals[0].id}
+          renewal={renewals[0]}
+          onDone={() => setRenewals(renewals.slice(1))}
+        />
       )}
 
       {disableTarget && (
