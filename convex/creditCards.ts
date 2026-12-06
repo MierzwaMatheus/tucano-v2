@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { findRenewal, Renewal } from "./transactions";
 
 export const list = query({
   args: {},
@@ -112,8 +113,15 @@ export const payFatura = mutation({
       .filter((q) => q.eq(q.field("status"), "pending"))
       .collect();
 
-    await Promise.all(
-      items.map((t) => ctx.db.patch(t._id, { status: "paid" })),
-    );
+    const own = items.filter((t) => t.userId === userId);
+    await Promise.all(own.map((t) => ctx.db.patch(t._id, { status: "paid" })));
+
+    // Assinaturas/recorrências que fecharam a última ocorrência: o app oferece renovar.
+    const renewals: Renewal[] = [];
+    for (const t of own) {
+      const renewal = await findRenewal(ctx.db, { ...t, status: "paid" });
+      if (renewal) renewals.push(renewal);
+    }
+    return { count: own.length, renewals };
   },
 });

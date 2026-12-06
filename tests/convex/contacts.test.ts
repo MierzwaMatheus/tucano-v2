@@ -362,3 +362,56 @@ describe("renovação de recorrência", () => {
     expect(res.renewals[0].id).toBe(dez);
   });
 });
+
+describe("pagar fatura e renovação", () => {
+  test("payFatura devolve a assinatura que fechou a última ocorrência e ignora parcela", async () => {
+    const { t, a, asA } = await setup();
+    const cardId = await t.run((c) =>
+      c.db.insert("creditCards", {
+        userId: a,
+        name: "Nubank",
+        closingDay: 10,
+        paymentDay: 20,
+        isEnabled: true,
+        createdAt: Date.now(),
+      }),
+    );
+    const assin = await t.run((c) =>
+      c.db.insert(
+        "transactions",
+        tx(a, undefined, {
+          creditCardId: cardId,
+          isCredit: true,
+          isRecurring: true,
+          isSubscription: true,
+          recurringGroupId: "ass1",
+          competenceMonth: 12,
+          competenceYear: 2026,
+        }),
+      ),
+    );
+    await t.run((c) =>
+      c.db.insert(
+        "transactions",
+        tx(a, undefined, {
+          creditCardId: cardId,
+          isCredit: true,
+          installmentGroupId: "p1",
+          installmentNumber: 3,
+          totalInstallments: 3,
+          competenceMonth: 12,
+          competenceYear: 2026,
+        }),
+      ),
+    );
+
+    const res = await asA.mutation(api.creditCards.payFatura, {
+      cardId,
+      month: 12,
+      year: 2026,
+    });
+    expect(res.count).toBe(2);
+    expect(res.renewals).toHaveLength(1);
+    expect(res.renewals[0].id).toBe(assin);
+  });
+});
