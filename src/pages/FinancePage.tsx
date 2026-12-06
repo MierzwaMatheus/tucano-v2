@@ -30,6 +30,10 @@ import { MONTHS } from "../lib/dates";
 import { MonthNavigator } from "../components/MonthNavigator";
 import { CategorySelect } from "../components/CategorySelect";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import {
+  RenewRecurringDialog,
+  Renewal,
+} from "../components/RenewRecurringDialog";
 import { TransactionForm } from "../components/TransactionForm";
 import {
   FloatingActionButton,
@@ -54,6 +58,7 @@ export function FinancePage() {
     id: Id<"transactions">;
     hasGroup: boolean;
   } | null>(null);
+  const [renewal, setRenewal] = useState<Renewal | null>(null);
   const [deleteMode, setDeleteMode] = useState<"single" | "thisAndFuture">(
     "single",
   );
@@ -105,6 +110,11 @@ export function FinancePage() {
     () => categories.filter((c) => c.type === form.type || c.type === "all"),
     [categories, form.type],
   );
+
+  async function handleToggle(id: Id<"transactions">) {
+    const result = await toggleStatus({ id });
+    if (result?.renewal) setRenewal(result.renewal);
+  }
 
   function toggleSection(section: keyof typeof expandedSections) {
     setExpandedSections((prev) => ({
@@ -305,7 +315,7 @@ export function FinancePage() {
             <TransactionRow
               key={tx._id}
               tx={tx}
-              onToggle={() => toggleStatus({ id: tx._id })}
+              onToggle={() => handleToggle(tx._id)}
               onDelete={() => handleDeleteClick(tx)}
               onEdit={() => handleEditClick(tx)}
             />
@@ -325,7 +335,7 @@ export function FinancePage() {
             <TransactionRow
               key={tx._id}
               tx={tx}
-              onToggle={() => toggleStatus({ id: tx._id })}
+              onToggle={() => handleToggle(tx._id)}
               onDelete={() => handleDeleteClick(tx)}
               onEdit={() => handleEditClick(tx)}
             />
@@ -345,7 +355,7 @@ export function FinancePage() {
             <TransactionRow
               key={tx._id}
               tx={tx}
-              onToggle={() => toggleStatus({ id: tx._id })}
+              onToggle={() => handleToggle(tx._id)}
               onDelete={() => handleDeleteClick(tx)}
               onEdit={() => handleEditClick(tx)}
             />
@@ -365,7 +375,7 @@ export function FinancePage() {
             <TransactionRow
               key={tx._id}
               tx={tx}
-              onToggle={() => toggleStatus({ id: tx._id })}
+              onToggle={() => handleToggle(tx._id)}
               onDelete={() => handleDeleteClick(tx)}
               onEdit={() => handleEditClick(tx)}
             />
@@ -406,6 +416,13 @@ export function FinancePage() {
         onClick={() => setShowAdd(true)}
         ariaLabel="Adicionar transação"
       />
+
+      {renewal && (
+        <RenewRecurringDialog
+          renewal={renewal}
+          onDone={() => setRenewal(null)}
+        />
+      )}
 
       {showAdd && (
         <ResponsiveModal
