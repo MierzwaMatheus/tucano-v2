@@ -27,7 +27,20 @@ interface FormState {
 const EMPTY_FORM: FormState = { name: "", pixKey: "", pixKeyType: "cpf" };
 
 export function ContactsPage() {
-  const contacts = useQuery(api.contacts.list) ?? [];
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+  const contacts =
+    useQuery(api.contacts.list, {
+      upToMonth: currentMonth,
+      upToYear: currentYear,
+    }) ?? [];
+  const [filter, setFilter] = useState<"period" | "all">("period");
+  const inPeriod = (t: Doc<"transactions">) =>
+    t.competenceYear * 12 + t.competenceMonth <=
+    currentYear * 12 + currentMonth;
+  const visible = (items: Doc<"transactions">[]) =>
+    filter === "all" ? items : items.filter(inPeriod);
   const createContact = useMutation(api.contacts.create);
   const updateContact = useMutation(api.contacts.update);
   const disableContact = useMutation(api.contacts.disable);
@@ -99,6 +112,13 @@ export function ContactsPage() {
     setForm(EMPTY_FORM);
   }
 
+  function shownCents(c: {
+    pendingExpenseCents: number;
+    periodExpenseCents: number;
+  }) {
+    return filter === "all" ? c.pendingExpenseCents : c.periodExpenseCents;
+  }
+
   return (
     <div className="p-4 pb-24 max-w-2xl mx-auto">
       <div className="flex items-center justify-between mb-6">
@@ -115,6 +135,33 @@ export function ContactsPage() {
           <Plus size={18} />
           Novo Contato
         </button>
+      </div>
+
+      <div
+        className="flex rounded-button overflow-hidden border border-border mb-4"
+        role="group"
+        aria-label="Filtro de pendências"
+      >
+        {(
+          [
+            ["period", "Período atual"],
+            ["all", "Todos pendentes"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`flex-1 py-2 text-sm font-medium transition-colors ${
+              filter === value
+                ? "bg-accent text-surface-page"
+                : "text-text-muted hover:bg-surface-elevated"
+            }`}
+            onClick={() => setFilter(value)}
+            aria-pressed={filter === value}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {contacts.length === 0 ? (
@@ -162,12 +209,12 @@ export function ContactsPage() {
                     <div className="text-xs text-text-muted">A pagar</div>
                     <div
                       className={`text-sm font-semibold ${
-                        contact.pendingExpenseCents > 0
+                        shownCents(contact) > 0
                           ? "text-status-warning"
                           : "text-text-muted"
                       }`}
                     >
-                      {formatBRL(contact.pendingExpenseCents)}
+                      {formatBRL(shownCents(contact))}
                     </div>
                   </div>
                   <button
@@ -190,8 +237,8 @@ export function ContactsPage() {
 
                 {isOpen && (
                   <div className="border-t border-border-subtle px-4 py-3 space-y-3">
-                    {!pending ? null : pending.expenses.length === 0 &&
-                      pending.incomes.length === 0 ? (
+                    {!pending ? null : visible(pending.expenses).length === 0 &&
+                      visible(pending.incomes).length === 0 ? (
                       <p className="text-sm text-text-muted text-center py-2">
                         Nenhuma transação pendente com este contato
                       </p>
@@ -199,15 +246,15 @@ export function ContactsPage() {
                       <>
                         <PendingList
                           title="Despesas pendentes"
-                          items={pending.expenses}
+                          items={visible(pending.expenses)}
                         />
                         <PendingList
                           title="Receitas pendentes (a receber)"
-                          items={pending.incomes}
+                          items={visible(pending.incomes)}
                         />
                       </>
                     )}
-                    {pending && pending.expenses.length > 0 && (
+                    {pending && visible(pending.expenses).length > 0 && (
                       <button
                         type="button"
                         onClick={() => setPayContact(contact)}
@@ -328,7 +375,7 @@ export function ContactsPage() {
         <PixPayModal
           key={payContact._id}
           contact={payContact}
-          expenses={pending.expenses}
+          expenses={visible(pending.expenses)}
           onClose={() => setPayContact(null)}
         />
       )}
