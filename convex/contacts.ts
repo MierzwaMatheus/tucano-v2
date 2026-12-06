@@ -11,8 +11,11 @@ const pixKeyType = v.union(
 );
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    upToMonth: v.optional(v.number()),
+    upToYear: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return [];
 
@@ -34,10 +37,20 @@ export const list = query({
           )
           .collect();
         const expenses = pending.filter((t) => t.type === "expense");
+        // Período atual: mês informado e atrasados (competência até ele).
+        const limit =
+          args.upToMonth !== undefined && args.upToYear !== undefined
+            ? args.upToYear * 12 + args.upToMonth
+            : Infinity;
+        const inPeriod = expenses.filter(
+          (t) => t.competenceYear * 12 + t.competenceMonth <= limit,
+        );
         return {
           ...contact,
           pendingExpenseCents: expenses.reduce((s, t) => s + t.amountCents, 0),
           pendingExpenseCount: expenses.length,
+          periodExpenseCents: inPeriod.reduce((s, t) => s + t.amountCents, 0),
+          periodExpenseCount: inPeriod.length,
         };
       }),
     );
