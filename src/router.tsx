@@ -4,6 +4,7 @@ import { FinancePage } from "./pages/FinancePage";
 import { ShoppingPage } from "./pages/ShoppingPage";
 import { CardsPage } from "./pages/CardsPage";
 import { CategoriesPage } from "./pages/CategoriesPage";
+import { ContactsPage } from "./pages/ContactsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 
@@ -35,6 +36,10 @@ export const router = createBrowserRouter([
       {
         path: "categories",
         element: <CategoriesPage />,
+      },
+      {
+        path: "contacts",
+        element: <ContactsPage />,
       },
       {
         path: "settings",

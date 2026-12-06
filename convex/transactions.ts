@@ -52,6 +52,7 @@ export const listByPeriod = query({
         ...tx,
         category: tx.categoryId ? await ctx.db.get(tx.categoryId) : null,
         creditCard: tx.creditCardId ? await ctx.db.get(tx.creditCardId) : null,
+        contact: tx.contactId ? await ctx.db.get(tx.contactId) : null,
       })),
     );
   },
@@ -117,10 +118,17 @@ export const addTransaction = mutation({
     installments: v.optional(v.number()),
     includeInStats: v.boolean(),
     description: v.optional(v.string()),
+    contactId: v.optional(v.id("contacts")),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Não autenticado");
+
+    if (args.contactId) {
+      const contact = await ctx.db.get(args.contactId);
+      if (!contact || contact.userId !== userId)
+        throw new Error("Contato não encontrado");
+    }
 
     let closingDay = 1;
     if (args.isCredit && args.creditCardId) {
@@ -146,6 +154,7 @@ export const addTransaction = mutation({
         status: args.status,
         isCredit: args.isCredit,
         creditCardId: args.creditCardId,
+        contactId: args.contactId,
         isRecurring: false,
         isSubscription: args.isSubscription,
         includeInStats: args.includeInStats,
@@ -173,6 +182,7 @@ export const addTransaction = mutation({
             status: i === 0 ? args.status : "pending",
             isCredit: args.isCredit,
             creditCardId: args.creditCardId,
+            contactId: args.contactId,
             isRecurring: true,
             isSubscription: args.isSubscription,
             recurringGroupId: groupId,
@@ -214,6 +224,7 @@ export const addTransaction = mutation({
             status: i === 0 ? args.status : "pending",
             isCredit: args.isCredit,
             creditCardId: args.creditCardId,
+            contactId: args.contactId,
             isRecurring: false,
             isSubscription: args.isSubscription,
             installmentGroupId: groupId,
@@ -261,13 +272,41 @@ export const editTransaction = mutation({
     categoryId: v.optional(v.id("categories")),
     status: v.optional(v.union(v.literal("pending"), v.literal("paid"))),
     includeInStats: v.optional(v.boolean()),
+    contactId: v.optional(v.union(v.id("contacts"), v.null())),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Não autenticado");
 
-    const { id, ...rest } = args;
-    await ctx.db.patch(id, rest);
+    const { id, contactId, ...rest } = args;
+    const patch: Record<string, unknown> = { ...rest };
+    if (contactId !== undefined) {
+      if (contactId !== null) {
+        const contact = await ctx.db.get(contactId);
+        if (!contact || contact.userId !== userId)
+          throw new Error("Contato não encontrado");
+      }
+      patch.contactId = contactId === null ? undefined : contactId;
+    }
+    await ctx.db.patch(id, patch);
+  },
+});
+
+export const markManyPaid = mutation({
+  args: { ids: v.array(v.id("transactions")) },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Não autenticado");
+
+    const txs = await Promise.all(args.ids.map((id) => ctx.db.get(id)));
+    for (const tx of txs) {
+      if (!tx || tx.userId !== userId)
+        throw new Error("Transação não encontrada");
+    }
+    await Promise.all(
+      args.ids.map((id) => ctx.db.patch(id, { status: "paid" })),
+    );
+    return args.ids.length;
   },
 });
 

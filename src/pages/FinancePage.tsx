@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
   Pencil,
+  User,
 } from "lucide-react";
 import { formatBRL, toCents, fromCents } from "../lib/currency";
 import {
@@ -68,6 +69,7 @@ export function FinancePage() {
     useQuery(api.transactions.listByPeriod, { month, year }) ?? [];
   const categories = useQuery(api.categories.list, {}) ?? [];
   const creditCards = useQuery(api.creditCards.list) ?? [];
+  const contacts = useQuery(api.contacts.list) ?? [];
 
   const addTransaction = useMutation(api.transactions.addTransaction);
   const editTransaction = useMutation(api.transactions.editTransaction);
@@ -91,6 +93,7 @@ export function FinancePage() {
     status: "pending" as "pending" | "paid",
     isCredit: false,
     creditCardId: "" as string,
+    contactId: "" as string,
     isRecurring: false,
     isSubscription: false,
     installments: "1",
@@ -131,6 +134,9 @@ export function FinancePage() {
       installments: parseInt(form.installments) || 1,
       includeInStats: form.includeInStats,
       description: form.description || undefined,
+      contactId: form.contactId
+        ? (form.contactId as Id<"contacts">)
+        : undefined,
     });
     setShowAdd(false);
     setForm({
@@ -142,6 +148,7 @@ export function FinancePage() {
       status: "pending",
       isCredit: false,
       creditCardId: "",
+      contactId: "",
       isRecurring: false,
       isSubscription: false,
       installments: "1",
@@ -166,6 +173,7 @@ export function FinancePage() {
     amountCents: number;
     description?: string;
     category?: { name: string; color?: string; icon?: string } | null;
+    contact?: { _id: string } | null;
     status: "pending" | "paid";
     includeInStats: boolean;
   }) {
@@ -187,6 +195,7 @@ export function FinancePage() {
       amount: (tx.amountCents / 100).toString(),
       description: tx.description || "",
       categoryId: categoryId || "",
+      contactId: tx.contact?._id ?? "",
       status: tx.status,
       includeInStats: tx.includeInStats,
     }));
@@ -204,9 +213,12 @@ export function FinancePage() {
         name: form.name,
         amountCents,
         description: form.description || undefined,
-        categoryId: form.categoryId as Id<"categories"> | undefined,
+        categoryId: form.categoryId
+          ? (form.categoryId as Id<"categories">)
+          : undefined,
         status: form.status,
         includeInStats: form.includeInStats,
+        contactId: form.contactId ? (form.contactId as Id<"contacts">) : null,
       });
       setEditTarget(null);
       setShowAdd(false);
@@ -219,6 +231,7 @@ export function FinancePage() {
         status: "pending",
         isCredit: false,
         creditCardId: "",
+        contactId: "",
         isRecurring: false,
         isSubscription: false,
         installments: "1",
@@ -412,6 +425,7 @@ export function FinancePage() {
             setForm={setForm}
             availableCategories={availableCategories}
             creditCards={creditCards}
+            contacts={contacts}
             onSubmit={editTarget ? handleEditSubmit : handleAdd}
             isEditing={!!editTarget}
           />
@@ -497,6 +511,7 @@ interface TransactionRowProps {
     installmentGroupId?: string;
     category?: { name: string; color?: string; icon?: string } | null;
     creditCard?: { name: string } | null;
+    contact?: { name: string } | null;
   };
   onToggle: () => void;
   onDelete: () => void;
@@ -569,6 +584,11 @@ function TransactionRow({
                 />
               )}
               <span>{tx.category.name}</span>
+            </span>
+          )}
+          {tx.contact && (
+            <span className="text-xs text-text-muted flex items-center gap-0.5">
+              <User size={10} /> {tx.contact.name}
             </span>
           )}
           {tx.creditCard && (

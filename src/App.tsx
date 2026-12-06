@@ -9,19 +9,14 @@ import {
   ArrowLeftRight,
   Target,
   CreditCard,
-  Tag,
+  Users,
   Settings,
   User,
   BarChart3,
 } from "lucide-react";
 
 type Tab =
-  | "finance"
-  | "shopping"
-  | "cards"
-  | "dashboard"
-  | "categories"
-  | "settings";
+  "finance" | "shopping" | "cards" | "dashboard" | "contacts" | "settings";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode; path: string }[] =
   [
@@ -50,10 +45,10 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode; path: string }[] =
       path: "/dashboard",
     },
     {
-      id: "categories",
-      label: "Categorias",
-      icon: <Tag size={20} />,
-      path: "/categories",
+      id: "contacts",
+      label: "Contatos",
+      icon: <Users size={20} />,
+      path: "/contacts",
     },
     {
       id: "settings",
@@ -69,7 +64,10 @@ export default function App() {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const user = useQuery(api.users.getCurrentUser);
 
-  const currentTab = (location.pathname.slice(1) as Tab) || "finance";
+  const pathTab = location.pathname.slice(1);
+  const currentTab = (
+    pathTab === "categories" ? "settings" : pathTab || "finance"
+  ) as Tab;
 
   const handleTabChange = (path: string) => {
     navigate(path);
