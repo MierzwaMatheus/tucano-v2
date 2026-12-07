@@ -1,4 +1,4 @@
-import { ActionCtx, QueryCtx, MutationCtx } from "./_generated/server";
+import { ActionCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 
@@ -66,8 +66,8 @@ export interface TransactionsQueryParams {
 
 export async function executeTransactionAdd(
   ctx: {
-    runQuery: QueryCtx["runQuery"];
-    runMutation: MutationCtx["runMutation"];
+    runQuery: ActionCtx["runQuery"];
+    runMutation: ActionCtx["runMutation"];
   },
   userId: Id<"users">,
   params: TransactionAddParams,
@@ -99,8 +99,8 @@ export async function executeTransactionAdd(
 
 export async function executeTransactionAddCredit(
   ctx: {
-    runQuery: QueryCtx["runQuery"];
-    runMutation: MutationCtx["runMutation"];
+    runQuery: ActionCtx["runQuery"];
+    runMutation: ActionCtx["runMutation"];
   },
   userId: Id<"users">,
   params: TransactionAddCreditParams,
@@ -155,8 +155,8 @@ export async function executeTransactionAddCredit(
 
 export async function executeTransactionAddRecurring(
   ctx: {
-    runQuery: QueryCtx["runQuery"];
-    runMutation: MutationCtx["runMutation"];
+    runQuery: ActionCtx["runQuery"];
+    runMutation: ActionCtx["runMutation"];
   },
   userId: Id<"users">,
   params: TransactionAddRecurringParams,
@@ -197,8 +197,8 @@ export async function executeTransactionAddRecurring(
 
 export async function executeShoppingListCreate(
   ctx: {
-    runQuery: QueryCtx["runQuery"];
-    runMutation: MutationCtx["runMutation"];
+    runQuery: ActionCtx["runQuery"];
+    runMutation: ActionCtx["runMutation"];
   },
   userId: Id<"users">,
   params: ShoppingListCreateParams,
@@ -222,8 +222,8 @@ export async function executeShoppingListCreate(
 
 export async function executeShoppingItemAdd(
   ctx: {
-    runQuery: QueryCtx["runQuery"];
-    runMutation: MutationCtx["runMutation"];
+    runQuery: ActionCtx["runQuery"];
+    runMutation: ActionCtx["runMutation"];
   },
   userId: Id<"users">,
   params: ShoppingItemAddParams,
@@ -253,7 +253,7 @@ export async function executeShoppingItemAdd(
 }
 
 export async function executeQueryMonthSummary(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
 ): Promise<string> {
   const now = new Date();
@@ -276,7 +276,7 @@ export async function executeQueryMonthSummary(
 }
 
 export async function executeQueryActiveLists(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
 ): Promise<string> {
   const lists = await ctx.runQuery(
@@ -300,7 +300,7 @@ export async function executeQueryActiveLists(
 }
 
 export async function executeQueryCreditCards(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
 ): Promise<string> {
   const cards = await ctx.runQuery(
@@ -324,7 +324,7 @@ export async function executeQueryCreditCards(
 }
 
 export async function executeQueryCategories(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
 ): Promise<string> {
   const cats = await ctx.runQuery(
@@ -340,7 +340,7 @@ export async function executeQueryCategories(
 }
 
 export async function executeQueryTransactions(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
   params: TransactionsQueryParams,
 ): Promise<string> {
@@ -375,7 +375,7 @@ export async function executeQueryTransactions(
 }
 
 export async function executeQueryCardTransactions(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
   params: CardTransactionsQueryParams,
 ): Promise<string> {
@@ -411,7 +411,7 @@ export async function executeQueryCardTransactions(
 }
 
 export async function executeQueryShoppingListItems(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
   listName?: string,
 ): Promise<string> {
@@ -445,7 +445,7 @@ export async function executeQueryShoppingListItems(
 }
 
 export async function executeQueryAllLists(
-  ctx: { runQuery: QueryCtx["runQuery"] },
+  ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
 ): Promise<string> {
   const lists = await ctx.runQuery(
