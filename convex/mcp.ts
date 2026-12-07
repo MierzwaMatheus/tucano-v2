@@ -1,0 +1,547 @@
+import { createTool, McpServer } from "@convex-dev/mcp";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+
+const tool = createTool<Id<"users">>();
+
+const READ = "tucano:read";
+const WRITE = "tucano:write";
+
+const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
+const write = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false,
+} as const;
+const destructive = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  openWorldHint: false,
+} as const;
+
+const month = v.optional(v.string());
+const entryType = v.union(v.literal("despesa"), v.literal("receita"));
+const paidStatus = v.union(v.literal("pago"), v.literal("pendente"));
+const manageAction = v.union(
+  v.literal("create"),
+  v.literal("update"),
+  v.literal("deactivate"),
+);
+
+const INSTRUCTIONS = `Tucano: finanças pessoais e listas de compras do usuário. Valores em reais (número, ex.: 45.9). Campos que apontam para algo (transaction, card, category, contact, list, item, product) aceitam o id ou o nome (ou parte dele). Unidade de item: un, kg, g, l, ml. Datas AAAA-MM-DD e meses AAAA-MM; sem informar, vale hoje / o mês atual (fuso de São Paulo).
+
+Como o app se comporta:
+- Status padrão de um lançamento: pago se for à vista com data até hoje; pendente se for no cartão ou no futuro. "paid" força.
+- Parcelado: o valor informado é o TOTAL, dividido entre os meses. "12x de 100" = amount 1200 com installments 12.
+- Recorrente: cria 12 meses com o mesmo valor. Ao pagar a última ocorrência, o resultado traz "renewal": pergunte se o usuário quer renovar e só então use renew_recurring.
+- Cartão: compra no dia do fechamento ou depois cai na fatura do mês seguinte. Um lançamento pode não estar no mês atual: procure com "month".
+- Data e cartão de um lançamento não são editáveis: para trocar, apague e lance de novo (com confirmação).
+- Nome ambíguo ou não encontrado volta como erro com as opções e nada é gravado: escolha a opção certa ou pergunte ao usuário.
+- Lista de compras: marcar o ÚLTIMO item como comprado conclui a lista e lança a despesa sozinho. Não lance essa compra de novo com add_transaction. Desmarcar um item ou reabrir a lista apaga essa despesa.
+- complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Apagar uma lista não apaga a despesa que ela lançou.
+- Item sem preço herda o último preço, unidade e marca do catálogo; produto novo sem preço entra com R$ 0,00 (avise o usuário).
+- Contatos: só despesa PENDENTE vinculada vira "devo" no contato. get_contact_pending gera o Pix copia e cola; ele não marca nada como pago.
+
+Confirme com o usuário ANTES de: apagar qualquer coisa, pagar fatura, concluir ou reabrir lista, desativar cartão, categoria ou contato, e lançamentos em lote vindos de arquivo, foto ou extrato (mostre a tabela primeiro). Não invente valor, cartão nem categoria: pergunte o que faltar. Depois de gravar, diga em uma linha o que foi gravado.`;
+
+export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
+  name: "tucano",
+  title: "Tucano",
+  version: "1.0.0",
+  instructions: INSTRUCTIONS,
+  consentUrl: process.env.MCP_CONSENT_URL ?? "",
+  deviceFlow: false,
+  scopes: {
+    [READ]: "Ver seus lançamentos, cartões, contatos e listas de compras",
+    [WRITE]:
+      "Lançar, editar, pagar e apagar lançamentos, e mexer em cartões, contatos e listas",
+  },
+  tools: {
+    get_month_summary: tool({
+      title: "Resumo do mês",
+      description:
+        "Receitas, despesas, saldo (receitas menos despesas pagas) e total pendente do mês.",
+      args: { month },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.monthSummary, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    list_transactions: tool({
+      title: "Lançamentos do mês",
+      description:
+        "Lista os lançamentos (despesas e receitas) de um mês, com filtros opcionais.",
+      args: {
+        month,
+        type: v.optional(entryType),
+        status: v.optional(paidStatus),
+        text: v.optional(v.string()),
+      },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.listTransactions, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    get_dashboard: tool({
+      title: "Painel de dados",
+      description:
+        "Painel do mês: comparação com a média de 3 meses, gastos por categoria, saldo dos últimos 6 meses, variação de preços e itens recorrentes. Todos os valores vêm em CENTAVOS.",
+      args: { month },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) => {
+        const data = await ctx.runQuery(internal.mcpTools.dashboard, {
+          userId: user.userId,
+          ...args,
+        });
+        return JSON.stringify({ unit: "centavos", ...data });
+      },
+    }),
+    list_cards: tool({
+      title: "Cartões",
+      description:
+        "Cartões de crédito ativos, com dia de fechamento e vencimento.",
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, _args, user) =>
+        ctx.runQuery(internal.mcpTools.listCards, { userId: user.userId }),
+    }),
+    get_invoice: tool({
+      title: "Fatura do cartão",
+      description:
+        "Lançamentos, total e valor pendente da fatura de um cartão no mês.",
+      args: { card: v.string(), month },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.invoice, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    list_categories: tool({
+      title: "Categorias",
+      description: "Categorias ativas (despesa, receita, compras ou todas).",
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, _args, user) =>
+        ctx.runQuery(internal.mcpTools.listCategories, { userId: user.userId }),
+    }),
+    list_contacts: tool({
+      title: "Contatos",
+      description:
+        "Contatos ativos, com chave Pix e o total de despesas pendentes vinculadas.",
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, _args, user) =>
+        ctx.runQuery(internal.mcpTools.listContacts, { userId: user.userId }),
+    }),
+    get_contact_pending: tool({
+      title: "Pendências do contato e Pix",
+      description:
+        "Despesas e receitas pendentes de um contato e o código Pix copia e cola do total das despesas (filtrável por itens). Não marca nada como pago.",
+      args: {
+        contact: v.string(),
+        onlyItems: v.optional(v.array(v.string())),
+        exceptItems: v.optional(v.array(v.string())),
+        pixDescription: v.optional(v.string()),
+      },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.contactPending, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    list_shopping_lists: tool({
+      title: "Listas de compras",
+      description: "Listas de compras ativas (ou todas, com includeCompleted).",
+      args: { includeCompleted: v.optional(v.boolean()) },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.listShoppingLists, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    get_shopping_list: tool({
+      title: "Itens da lista",
+      description:
+        "Uma lista de compras com os itens, preços e o que já foi comprado.",
+      args: { list: v.string() },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.getShoppingList, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    search_catalog: tool({
+      title: "Catálogo de preços",
+      description:
+        "Produtos do catálogo com o último preço pago, unidade e marca.",
+      args: { text: v.optional(v.string()) },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.searchCatalog, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+
+    add_transaction: tool({
+      title: "Lançar gasto ou receita",
+      description:
+        "Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (12 meses).",
+      args: {
+        type: entryType,
+        name: v.string(),
+        amount: v.number(),
+        date: v.optional(v.string()),
+        category: v.optional(v.string()),
+        card: v.optional(v.string()),
+        installments: v.optional(v.number()),
+        recurring: v.optional(v.boolean()),
+        subscription: v.optional(v.boolean()),
+        paid: v.optional(v.boolean()),
+        description: v.optional(v.string()),
+        contact: v.optional(v.string()),
+        inStats: v.optional(v.boolean()),
+      },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.addTransaction, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    edit_transaction: tool({
+      title: "Editar lançamento",
+      description:
+        'Altera nome, valor, descrição, categoria, status, estatísticas ou contato (contact "nenhum" desvincula). Data e cartão não mudam.',
+      args: {
+        transaction: v.string(),
+        month,
+        name: v.optional(v.string()),
+        amount: v.optional(v.number()),
+        description: v.optional(v.string()),
+        category: v.optional(v.string()),
+        status: v.optional(paidStatus),
+        inStats: v.optional(v.boolean()),
+        contact: v.optional(v.string()),
+      },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.editTransaction, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    set_transaction_paid: tool({
+      title: "Marcar como pago ou pendente",
+      description:
+        'Marca um lançamento como pago (paid true) ou volta para pendente. Se trouxer "renewal", pergunte sobre renovar.',
+      args: { transaction: v.string(), month, paid: v.boolean() },
+      annotations: { ...write, idempotentHint: true },
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.setTransactionPaid, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    renew_recurring: tool({
+      title: "Renovar recorrência",
+      description:
+        "Cria mais 12 meses iguais (pendentes) a partir da última ocorrência de uma recorrência. Só com o ok do usuário.",
+      args: { transaction: v.string(), month },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.renewRecurring, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    delete_transaction: tool({
+      title: "Apagar lançamento",
+      description:
+        "Apaga um lançamento; includeFuture apaga também as próximas ocorrências da recorrência ou parcelas. Confirme antes.",
+      args: {
+        transaction: v.string(),
+        month,
+        includeFuture: v.optional(v.boolean()),
+      },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.deleteTransaction, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    pay_invoice: tool({
+      title: "Pagar fatura",
+      description:
+        "Marca como pagos todos os lançamentos pendentes da fatura do cartão no mês. Confirme antes.",
+      args: { card: v.string(), month },
+      annotations: { ...destructive, idempotentHint: true },
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.payInvoice, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    manage_category: tool({
+      title: "Criar, editar ou desativar categoria",
+      description:
+        "create (name, type), update (category + campos) ou deactivate (category). Desativar: confirme antes.",
+      args: {
+        action: manageAction,
+        category: v.optional(v.string()),
+        name: v.optional(v.string()),
+        type: v.optional(
+          v.union(
+            v.literal("despesa"),
+            v.literal("receita"),
+            v.literal("compras"),
+            v.literal("todas"),
+          ),
+        ),
+        color: v.optional(v.string()),
+        icon: v.optional(v.string()),
+      },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.manageCategory, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    manage_card: tool({
+      title: "Criar, editar ou desativar cartão",
+      description:
+        "create (name, closingDay, paymentDay), update (card + campos) ou deactivate (card). Desativar: confirme antes.",
+      args: {
+        action: manageAction,
+        card: v.optional(v.string()),
+        name: v.optional(v.string()),
+        closingDay: v.optional(v.number()),
+        paymentDay: v.optional(v.number()),
+        limit: v.optional(v.number()),
+        color: v.optional(v.string()),
+      },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.manageCard, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    manage_contact: tool({
+      title: "Criar, editar ou desativar contato",
+      description:
+        "create (name, pixKey opcional), update (contact + campos; removePixKey tira a chave) ou deactivate (contact). A chave Pix é validada; sem pixKeyType, o tipo é detectado. Desativar: confirme antes.",
+      args: {
+        action: manageAction,
+        contact: v.optional(v.string()),
+        name: v.optional(v.string()),
+        pixKey: v.optional(v.string()),
+        pixKeyType: v.optional(
+          v.union(
+            v.literal("cpf"),
+            v.literal("cnpj"),
+            v.literal("celular"),
+            v.literal("email"),
+            v.literal("aleatoria"),
+          ),
+        ),
+        removePixKey: v.optional(v.boolean()),
+      },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.manageContact, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    create_shopping_list: tool({
+      title: "Criar lista de compras",
+      description:
+        "Cria uma lista de compras no mês, com orçamento opcional em reais.",
+      args: { name: v.string(), budget: v.optional(v.number()), month },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.createShoppingList, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    edit_shopping_list: tool({
+      title: "Editar lista de compras",
+      description: "Troca o nome ou o orçamento de uma lista.",
+      args: {
+        list: v.string(),
+        name: v.optional(v.string()),
+        budget: v.optional(v.number()),
+      },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.editShoppingList, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    complete_shopping_list: tool({
+      title: "Concluir lista",
+      description:
+        "Conclui a lista e lança como despesa paga o total de todos os itens. Confirme antes.",
+      args: {
+        list: v.string(),
+        date: v.optional(v.string()),
+      },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.completeShoppingList, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    reopen_shopping_list: tool({
+      title: "Reabrir lista",
+      description:
+        "Reabre uma lista concluída e apaga a despesa que ela lançou. Confirme antes.",
+      args: { list: v.string() },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.reopenShoppingList, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    delete_shopping_list: tool({
+      title: "Apagar lista",
+      description:
+        "Apaga a lista e os itens dela (a despesa já lançada fica). Confirme antes.",
+      args: { list: v.string() },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.deleteShoppingList, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    add_shopping_items: tool({
+      title: "Adicionar itens à lista",
+      description:
+        "Adiciona um ou vários itens a uma lista ativa. Sem preço, usa o último do catálogo.",
+      args: {
+        list: v.string(),
+        items: v.array(
+          v.object({
+            name: v.string(),
+            quantity: v.optional(v.number()),
+            unit: v.optional(v.string()),
+            price: v.optional(v.number()),
+            brand: v.optional(v.string()),
+            category: v.optional(v.string()),
+          }),
+        ),
+      },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.addShoppingItems, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    set_items_purchased: tool({
+      title: "Marcar itens como comprados",
+      description:
+        "Marca (purchased true) ou desmarca itens. Marcar o último conclui a lista e lança a despesa sozinho.",
+      args: {
+        list: v.string(),
+        items: v.array(v.string()),
+        purchased: v.boolean(),
+      },
+      annotations: { ...write, idempotentHint: true },
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.setItemsPurchased, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    edit_shopping_item: tool({
+      title: "Editar item da lista",
+      description:
+        "Altera quantidade, preço unitário, marca ou categoria de um item.",
+      args: {
+        list: v.string(),
+        item: v.string(),
+        quantity: v.optional(v.number()),
+        price: v.optional(v.number()),
+        brand: v.optional(v.string()),
+        category: v.optional(v.string()),
+      },
+      annotations: write,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.editShoppingItem, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    delete_shopping_item: tool({
+      title: "Apagar item da lista",
+      description: "Tira um item da lista. Confirme antes.",
+      args: { list: v.string(), item: v.string() },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.deleteShoppingItem, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    delete_catalog_item: tool({
+      title: "Apagar produto do catálogo",
+      description: "Apaga um produto do catálogo de preços. Confirme antes.",
+      args: { product: v.string() },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.deleteCatalogItem, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+  },
+});
+
+export const { getAuthRequest, authorize, listConnections, revokeConnection } =
+  mcp.api({ getUserId: getAuthUserId });

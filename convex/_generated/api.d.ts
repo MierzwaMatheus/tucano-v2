@@ -15,6 +15,11 @@ import type * as contacts from "../contacts.js";
 import type * as creditCards from "../creditCards.js";
 import type * as dashboard from "../dashboard.js";
 import type * as http from "../http.js";
+import type * as lib_mcpHelpers from "../lib/mcpHelpers.js";
+import type * as lib_ownership from "../lib/ownership.js";
+import type * as lib_pix from "../lib/pix.js";
+import type * as mcp from "../mcp.js";
+import type * as mcpTools from "../mcpTools.js";
 import type * as productCatalog from "../productCatalog.js";
 import type * as router from "../router.js";
 import type * as shoppingItems from "../shoppingItems.js";
@@ -41,6 +46,11 @@ declare const fullApi: ApiFromModules<{
   creditCards: typeof creditCards;
   dashboard: typeof dashboard;
   http: typeof http;
+  "lib/mcpHelpers": typeof lib_mcpHelpers;
+  "lib/ownership": typeof lib_ownership;
+  "lib/pix": typeof lib_pix;
+  mcp: typeof mcp;
+  mcpTools: typeof mcpTools;
   productCatalog: typeof productCatalog;
   router: typeof router;
   shoppingItems: typeof shoppingItems;
@@ -80,4 +90,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  mcp: import("@convex-dev/mcp/_generated/component.js").ComponentApi<"mcp">;
+};
