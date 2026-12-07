@@ -66,7 +66,9 @@ export default function App() {
 
   const pathTab = location.pathname.slice(1);
   const currentTab = (
-    pathTab === "categories" ? "settings" : pathTab || "finance"
+    pathTab === "categories" || pathTab === "connect"
+      ? "settings"
+      : pathTab || "finance"
   ) as Tab;
 
   const handleTabChange = (path: string) => {
