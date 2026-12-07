@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { query } from "./_generated/server";
+import { query, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { Id } from "./_generated/dataModel";
 
@@ -148,6 +148,388 @@ function calculatePriceDelta(
   return { deltaCents, deltaPercent };
 }
 
+export async function getDashboardDataForUser(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  args: { month: number; year: number },
+): Promise<DashboardData> {
+  const { month, year } = args;
+
+  const getTransactionsByPeriod = async (
+    m: number,
+    y: number,
+    limit = LIMITS.TRANSACTIONS_PER_MONTH,
+  ) => {
+    return await ctx.db
+      .query("transactions")
+      .withIndex("by_user_period", (q) =>
+        q.eq("userId", userId).eq("competenceYear", y).eq("competenceMonth", m),
+      )
+      .take(limit);
+  };
+
+  const getShoppingListsByPeriod = async (m: number, y: number) => {
+    return await ctx.db
+      .query("shoppingLists")
+      .withIndex("by_user_month", (q) =>
+        q.eq("userId", userId).eq("year", y).eq("month", m),
+      )
+      .take(LIMITS.LISTS_PER_MONTH);
+  };
+
+  const [
+    currentMonthTxs,
+    currentMonthLists,
+    prev1,
+    prev2,
+    prev3,
+    prev4,
+    prev5,
+  ] = await Promise.all([
+    getTransactionsByPeriod(month, year),
+    getShoppingListsByPeriod(month, year),
+    getTransactionsByPeriod(
+      getPreviousMonth(month, year, 1).month,
+      getPreviousMonth(month, year, 1).year,
+    ),
+    getTransactionsByPeriod(
+      getPreviousMonth(month, year, 2).month,
+      getPreviousMonth(month, year, 2).year,
+    ),
+    getTransactionsByPeriod(
+      getPreviousMonth(month, year, 3).month,
+      getPreviousMonth(month, year, 3).year,
+    ),
+    getTransactionsByPeriod(
+      getPreviousMonth(month, year, 4).month,
+      getPreviousMonth(month, year, 4).year,
+    ),
+    getTransactionsByPeriod(
+      getPreviousMonth(month, year, 5).month,
+      getPreviousMonth(month, year, 5).year,
+    ),
+  ]);
+
+  const allPreviousTxs = [prev1, prev2, prev3, prev4, prev5].flat();
+  const allTxs = [...currentMonthTxs, ...allPreviousTxs];
+
+  const categoryMap = new Map<string, { amount: number; count: number }>();
+  let currentIncome = 0;
+  let currentExpense = 0;
+  let currentPending = 0;
+  let previousIncome = 0;
+  let previousExpense = 0;
+  const monthlyBalances = new Map<
+    string,
+    { income: number; expense: number }
+  >();
+
+  for (const tx of allTxs) {
+    const key = `${tx.competenceYear}-${tx.competenceMonth}`;
+    const monthData = monthlyBalances.get(key) || { income: 0, expense: 0 };
+
+    if (tx.type === "income") {
+      if (tx.competenceYear === year && tx.competenceMonth === month) {
+        currentIncome += tx.amountCents;
+      } else {
+        previousIncome += tx.amountCents;
+      }
+      monthData.income += tx.amountCents;
+    } else {
+      if (tx.competenceYear === year && tx.competenceMonth === month) {
+        currentExpense += tx.amountCents;
+        if (tx.status === "pending") {
+          currentPending += tx.amountCents;
+        }
+      } else {
+        previousExpense += tx.amountCents;
+      }
+      monthData.expense += tx.amountCents;
+    }
+
+    if (tx.categoryId && tx.includeInStats) {
+      const prev = categoryMap.get(tx.categoryId.toString()) || {
+        amount: 0,
+        count: 0,
+      };
+      categoryMap.set(tx.categoryId.toString(), {
+        amount: prev.amount + tx.amountCents,
+        count: prev.count + 1,
+      });
+    }
+
+    monthlyBalances.set(key, monthData);
+  }
+
+  const overview: Overview = {
+    currentMonth: {
+      income: currentIncome,
+      expense: currentExpense,
+      balance: currentIncome - currentExpense,
+      pending: currentPending,
+    },
+    previous3MonthsAvg: {
+      income: Math.round(previousIncome / 3),
+      expense: Math.round(previousExpense / 3),
+      balance: Math.round((previousIncome - previousExpense) / 3),
+    },
+    trend: {
+      income: currentIncome > previousIncome / 3 ? "up" : "down",
+      expense: currentExpense > previousExpense / 3 ? "up" : "down",
+    },
+  };
+
+  const allListsPromises = [];
+  for (let i = 1; i <= 6; i++) {
+    const { month: m, year: y } = getPreviousMonth(month, year, i);
+    allListsPromises.push(getShoppingListsByPeriod(m, y));
+  }
+  const allListsResults = await Promise.all(allListsPromises);
+  const allLists = allListsResults.flat();
+
+  const allShoppingItems = await ctx.db
+    .query("shoppingItems")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(LIMITS.TOTAL_SHOPPING_ITEMS);
+
+  const itemsByListId = new Map<string, typeof allShoppingItems>();
+  for (const item of allShoppingItems) {
+    const listKey = item.listId.toString();
+    const existing = itemsByListId.get(listKey) || [];
+    existing.push(item);
+    itemsByListId.set(listKey, existing);
+  }
+
+  const itemsByCatalog = new Map<string, { qty: number }>();
+
+  for (const item of allShoppingItems) {
+    if (item.catalogItemId) {
+      const key = item.catalogItemId.toString();
+      const existing = itemsByCatalog.get(key) || { qty: 0 };
+      existing.qty += item.quantity;
+      itemsByCatalog.set(key, existing);
+    }
+  }
+
+  const catalogIds = Array.from(itemsByCatalog.keys());
+  const catalogItems = await Promise.all(
+    catalogIds.map((id) => ctx.db.get(id as Id<"productCatalog">)),
+  );
+  const catalogMap = new Map(
+    catalogItems.filter(Boolean).map((item) => [item!._id.toString(), item!]),
+  );
+
+  const currentMonthListIds = new Set(
+    currentMonthLists.map((l) => l._id.toString()),
+  );
+  const flattenedCurrentItems = allShoppingItems.filter((item) =>
+    currentMonthListIds.has(item.listId.toString()),
+  );
+
+  const repeatedItemsImpact: PriceImpact[] = [];
+  const topIncreases: PriceChange[] = [];
+  const topDecreases: PriceChange[] = [];
+
+  for (const [catalogId] of itemsByCatalog) {
+    const catalog = catalogMap.get(catalogId);
+    if (!catalog || !catalog.priceHistory || catalog.priceHistory.length < 2) {
+      continue;
+    }
+
+    const avgHistoricalPrice = calculateAvgPrice(catalog.priceHistory);
+    const currentItem = flattenedCurrentItems.find(
+      (i) => i.catalogItemId?.toString() === catalogId,
+    );
+
+    if (currentItem) {
+      const { deltaCents } = calculatePriceDelta(
+        currentItem.unitPriceCents,
+        avgHistoricalPrice,
+        currentItem.quantity,
+      );
+
+      if (deltaCents !== 0) {
+        repeatedItemsImpact.push({
+          name: catalog.name,
+          quantity: currentItem.quantity,
+          oldPrice: Math.round(avgHistoricalPrice),
+          newPrice: currentItem.unitPriceCents,
+          deltaCents,
+        });
+      }
+    }
+
+    const currentPrice = catalog.lastPriceCents;
+    const { deltaCents, deltaPercent } = calculatePriceDelta(
+      currentPrice,
+      avgHistoricalPrice,
+      1,
+    );
+
+    if (deltaPercent > 0) {
+      topIncreases.push({
+        name: catalog.name,
+        oldPrice: Math.round(avgHistoricalPrice),
+        newPrice: currentPrice,
+        deltaPercent: Math.round(deltaPercent * 10) / 10,
+        deltaCents: Math.round(deltaCents),
+      });
+    } else if (deltaPercent < 0) {
+      topDecreases.push({
+        name: catalog.name,
+        oldPrice: Math.round(avgHistoricalPrice),
+        newPrice: currentPrice,
+        deltaPercent: Math.round(deltaPercent * 10) / 10,
+        deltaCents: Math.round(deltaCents),
+      });
+    }
+  }
+
+  repeatedItemsImpact.sort(
+    (a, b) => Math.abs(b.deltaCents) - Math.abs(a.deltaCents),
+  );
+  topIncreases.sort((a, b) => b.deltaPercent - a.deltaPercent);
+  topDecreases.sort((a, b) => a.deltaPercent - b.deltaPercent);
+
+  const avgPriceHistory: AvgPriceHistoryItem[] = [];
+
+  for (let i = 5; i >= 0; i--) {
+    const { month: m, year: y } = getPreviousMonth(month, year, i);
+    const listsInMonth = allLists.filter(
+      (l) => l.month === m && l.year === y && l.status === "completed",
+    );
+
+    let totalPrice = 0;
+    let itemCount = 0;
+
+    for (const list of listsInMonth) {
+      const items = itemsByListId.get(list._id.toString()) || [];
+      for (const item of items) {
+        totalPrice += item.unitPriceCents * item.quantity;
+        itemCount += item.quantity;
+      }
+    }
+
+    avgPriceHistory.push({
+      month: m,
+      year: y,
+      avgPrice: itemCount > 0 ? Math.round(totalPrice / itemCount) : 0,
+    });
+  }
+
+  const allCategories = await ctx.db
+    .query("categories")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+
+  const categoryMapFromDb = new Map(
+    allCategories.map((cat) => [cat._id.toString(), cat]),
+  );
+
+  const spendingByCategory: CategorySpending[] = [];
+  for (const [catId, data] of categoryMap) {
+    const category = categoryMapFromDb.get(catId);
+    if (category) {
+      spendingByCategory.push({
+        categoryId: catId,
+        name: category.name,
+        color: category.color,
+        icon: category.icon,
+        amountCents: data.amount,
+        count: data.count,
+        percentageOfTotal: 0,
+      });
+    }
+  }
+
+  spendingByCategory.sort((a, b) => b.amountCents - a.amountCents);
+  const totalCategorySpent = spendingByCategory.reduce(
+    (sum, c) => sum + c.amountCents,
+    0,
+  );
+
+  for (const cat of spendingByCategory) {
+    cat.percentageOfTotal =
+      totalCategorySpent > 0
+        ? Math.round((cat.amountCents / totalCategorySpent) * 1000) / 10
+        : 0;
+  }
+
+  const balanceHistory: BalanceHistoryItem[] = [];
+  for (let i = 5; i >= 0; i--) {
+    const { month: m, year: y } = getPreviousMonth(month, year, i);
+    const key = `${y}-${m}`;
+    const monthData = monthlyBalances.get(key) || { income: 0, expense: 0 };
+    balanceHistory.push({
+      month: m,
+      year: y,
+      balanceCents: monthData.income - monthData.expense,
+    });
+  }
+
+  const recurringItems: RecurringItem[] = [];
+  const catalogPurchaseCount = new Map<string, number>();
+
+  for (const item of allShoppingItems) {
+    if (item.catalogItemId) {
+      const key = item.catalogItemId.toString();
+      const count = catalogPurchaseCount.get(key) || 0;
+      catalogPurchaseCount.set(key, count + 1);
+    }
+  }
+
+  for (const [catalogId, count] of catalogPurchaseCount) {
+    const catalog = catalogMap.get(catalogId);
+    if (catalog && count >= LIMITS.RECURRING_THRESHOLD) {
+      const currentMonthItem = flattenedCurrentItems.find(
+        (i) => i.catalogItemId?.toString() === catalogId,
+      );
+
+      recurringItems.push({
+        name: catalog.name,
+        unit: catalog.defaultUnit,
+        purchasedInLast6Months: count,
+        avgMonthlySpendCents: Math.round((catalog.lastPriceCents * count) / 6),
+        boughtThisMonth: !!currentMonthItem,
+        lastPrice: catalog.lastPriceCents,
+      });
+    }
+  }
+
+  recurringItems.sort(
+    (a, b) => b.purchasedInLast6Months - a.purchasedInLast6Months,
+  );
+
+  const completedListsThisMonth = currentMonthLists.filter(
+    (l) => l.status === "completed",
+  );
+  const averageTicketCents =
+    completedListsThisMonth.length > 0
+      ? Math.round(
+          completedListsThisMonth.reduce((sum, l) => sum + l.totalCents, 0) /
+            completedListsThisMonth.length,
+        )
+      : 0;
+
+  return {
+    overview,
+    priceEvolution: {
+      repeatedItemsImpact: repeatedItemsImpact.slice(0, LIMITS.TOP_ITEMS),
+      totalRepeatedItemsDeltaCents: repeatedItemsImpact.reduce(
+        (sum, i) => sum + i.deltaCents,
+        0,
+      ),
+      topIncreases: topIncreases.slice(0, LIMITS.TOP_ITEMS),
+      topDecreases: topDecreases.slice(0, LIMITS.TOP_ITEMS),
+      avgPriceHistory,
+    },
+    spendingByCategory,
+    balanceHistory,
+    recurringItems: recurringItems.slice(0, LIMITS.RECURRING_ITEMS),
+    averageTicketCents,
+  };
+}
+
 export const getDashboardData = query({
   args: {
     month: v.number(),
@@ -156,390 +538,6 @@ export const getDashboardData = query({
   handler: async (ctx, args): Promise<DashboardData | null> => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
-
-    const { month, year } = args;
-
-    const getTransactionsByPeriod = async (
-      m: number,
-      y: number,
-      limit = LIMITS.TRANSACTIONS_PER_MONTH,
-    ) => {
-      return await ctx.db
-        .query("transactions")
-        .withIndex("by_user_period", (q) =>
-          q
-            .eq("userId", userId)
-            .eq("competenceYear", y)
-            .eq("competenceMonth", m),
-        )
-        .take(limit);
-    };
-
-    const getShoppingListsByPeriod = async (m: number, y: number) => {
-      return await ctx.db
-        .query("shoppingLists")
-        .withIndex("by_user_month", (q) =>
-          q.eq("userId", userId).eq("year", y).eq("month", m),
-        )
-        .take(LIMITS.LISTS_PER_MONTH);
-    };
-
-    const [
-      currentMonthTxs,
-      currentMonthLists,
-      prev1,
-      prev2,
-      prev3,
-      prev4,
-      prev5,
-    ] = await Promise.all([
-      getTransactionsByPeriod(month, year),
-      getShoppingListsByPeriod(month, year),
-      getTransactionsByPeriod(
-        getPreviousMonth(month, year, 1).month,
-        getPreviousMonth(month, year, 1).year,
-      ),
-      getTransactionsByPeriod(
-        getPreviousMonth(month, year, 2).month,
-        getPreviousMonth(month, year, 2).year,
-      ),
-      getTransactionsByPeriod(
-        getPreviousMonth(month, year, 3).month,
-        getPreviousMonth(month, year, 3).year,
-      ),
-      getTransactionsByPeriod(
-        getPreviousMonth(month, year, 4).month,
-        getPreviousMonth(month, year, 4).year,
-      ),
-      getTransactionsByPeriod(
-        getPreviousMonth(month, year, 5).month,
-        getPreviousMonth(month, year, 5).year,
-      ),
-    ]);
-
-    const allPreviousTxs = [prev1, prev2, prev3, prev4, prev5].flat();
-    const allTxs = [...currentMonthTxs, ...allPreviousTxs];
-
-    const categoryMap = new Map<string, { amount: number; count: number }>();
-    let currentIncome = 0;
-    let currentExpense = 0;
-    let currentPending = 0;
-    let previousIncome = 0;
-    let previousExpense = 0;
-    const monthlyBalances = new Map<
-      string,
-      { income: number; expense: number }
-    >();
-
-    for (const tx of allTxs) {
-      const key = `${tx.competenceYear}-${tx.competenceMonth}`;
-      const monthData = monthlyBalances.get(key) || { income: 0, expense: 0 };
-
-      if (tx.type === "income") {
-        if (tx.competenceYear === year && tx.competenceMonth === month) {
-          currentIncome += tx.amountCents;
-        } else {
-          previousIncome += tx.amountCents;
-        }
-        monthData.income += tx.amountCents;
-      } else {
-        if (tx.competenceYear === year && tx.competenceMonth === month) {
-          currentExpense += tx.amountCents;
-          if (tx.status === "pending") {
-            currentPending += tx.amountCents;
-          }
-        } else {
-          previousExpense += tx.amountCents;
-        }
-        monthData.expense += tx.amountCents;
-      }
-
-      if (tx.categoryId && tx.includeInStats) {
-        const prev = categoryMap.get(tx.categoryId.toString()) || {
-          amount: 0,
-          count: 0,
-        };
-        categoryMap.set(tx.categoryId.toString(), {
-          amount: prev.amount + tx.amountCents,
-          count: prev.count + 1,
-        });
-      }
-
-      monthlyBalances.set(key, monthData);
-    }
-
-    const overview: Overview = {
-      currentMonth: {
-        income: currentIncome,
-        expense: currentExpense,
-        balance: currentIncome - currentExpense,
-        pending: currentPending,
-      },
-      previous3MonthsAvg: {
-        income: Math.round(previousIncome / 3),
-        expense: Math.round(previousExpense / 3),
-        balance: Math.round((previousIncome - previousExpense) / 3),
-      },
-      trend: {
-        income: currentIncome > previousIncome / 3 ? "up" : "down",
-        expense: currentExpense > previousExpense / 3 ? "up" : "down",
-      },
-    };
-
-    const allListsPromises = [];
-    for (let i = 1; i <= 6; i++) {
-      const { month: m, year: y } = getPreviousMonth(month, year, i);
-      allListsPromises.push(getShoppingListsByPeriod(m, y));
-    }
-    const allListsResults = await Promise.all(allListsPromises);
-    const allLists = allListsResults.flat();
-
-    const allShoppingItems = await ctx.db
-      .query("shoppingItems")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(LIMITS.TOTAL_SHOPPING_ITEMS);
-
-    const itemsByListId = new Map<string, typeof allShoppingItems>();
-    for (const item of allShoppingItems) {
-      const listKey = item.listId.toString();
-      const existing = itemsByListId.get(listKey) || [];
-      existing.push(item);
-      itemsByListId.set(listKey, existing);
-    }
-
-    const itemsByCatalog = new Map<string, { qty: number }>();
-
-    for (const item of allShoppingItems) {
-      if (item.catalogItemId) {
-        const key = item.catalogItemId.toString();
-        const existing = itemsByCatalog.get(key) || { qty: 0 };
-        existing.qty += item.quantity;
-        itemsByCatalog.set(key, existing);
-      }
-    }
-
-    const catalogIds = Array.from(itemsByCatalog.keys());
-    const catalogItems = await Promise.all(
-      catalogIds.map((id) => ctx.db.get(id as Id<"productCatalog">)),
-    );
-    const catalogMap = new Map(
-      catalogItems.filter(Boolean).map((item) => [item!._id.toString(), item!]),
-    );
-
-    const currentMonthListIds = new Set(
-      currentMonthLists.map((l) => l._id.toString()),
-    );
-    const flattenedCurrentItems = allShoppingItems.filter((item) =>
-      currentMonthListIds.has(item.listId.toString()),
-    );
-
-    const repeatedItemsImpact: PriceImpact[] = [];
-    const topIncreases: PriceChange[] = [];
-    const topDecreases: PriceChange[] = [];
-
-    for (const [catalogId] of itemsByCatalog) {
-      const catalog = catalogMap.get(catalogId);
-      if (
-        !catalog ||
-        !catalog.priceHistory ||
-        catalog.priceHistory.length < 2
-      ) {
-        continue;
-      }
-
-      const avgHistoricalPrice = calculateAvgPrice(catalog.priceHistory);
-      const currentItem = flattenedCurrentItems.find(
-        (i) => i.catalogItemId?.toString() === catalogId,
-      );
-
-      if (currentItem) {
-        const { deltaCents } = calculatePriceDelta(
-          currentItem.unitPriceCents,
-          avgHistoricalPrice,
-          currentItem.quantity,
-        );
-
-        if (deltaCents !== 0) {
-          repeatedItemsImpact.push({
-            name: catalog.name,
-            quantity: currentItem.quantity,
-            oldPrice: Math.round(avgHistoricalPrice),
-            newPrice: currentItem.unitPriceCents,
-            deltaCents,
-          });
-        }
-      }
-
-      const currentPrice = catalog.lastPriceCents;
-      const { deltaCents, deltaPercent } = calculatePriceDelta(
-        currentPrice,
-        avgHistoricalPrice,
-        1,
-      );
-
-      if (deltaPercent > 0) {
-        topIncreases.push({
-          name: catalog.name,
-          oldPrice: Math.round(avgHistoricalPrice),
-          newPrice: currentPrice,
-          deltaPercent: Math.round(deltaPercent * 10) / 10,
-          deltaCents: Math.round(deltaCents),
-        });
-      } else if (deltaPercent < 0) {
-        topDecreases.push({
-          name: catalog.name,
-          oldPrice: Math.round(avgHistoricalPrice),
-          newPrice: currentPrice,
-          deltaPercent: Math.round(deltaPercent * 10) / 10,
-          deltaCents: Math.round(deltaCents),
-        });
-      }
-    }
-
-    repeatedItemsImpact.sort(
-      (a, b) => Math.abs(b.deltaCents) - Math.abs(a.deltaCents),
-    );
-    topIncreases.sort((a, b) => b.deltaPercent - a.deltaPercent);
-    topDecreases.sort((a, b) => a.deltaPercent - b.deltaPercent);
-
-    const avgPriceHistory: AvgPriceHistoryItem[] = [];
-
-    for (let i = 5; i >= 0; i--) {
-      const { month: m, year: y } = getPreviousMonth(month, year, i);
-      const listsInMonth = allLists.filter(
-        (l) => l.month === m && l.year === y && l.status === "completed",
-      );
-
-      let totalPrice = 0;
-      let itemCount = 0;
-
-      for (const list of listsInMonth) {
-        const items = itemsByListId.get(list._id.toString()) || [];
-        for (const item of items) {
-          totalPrice += item.unitPriceCents * item.quantity;
-          itemCount += item.quantity;
-        }
-      }
-
-      avgPriceHistory.push({
-        month: m,
-        year: y,
-        avgPrice: itemCount > 0 ? Math.round(totalPrice / itemCount) : 0,
-      });
-    }
-
-    const allCategories = await ctx.db
-      .query("categories")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-
-    const categoryMapFromDb = new Map(
-      allCategories.map((cat) => [cat._id.toString(), cat]),
-    );
-
-    const spendingByCategory: CategorySpending[] = [];
-    for (const [catId, data] of categoryMap) {
-      const category = categoryMapFromDb.get(catId);
-      if (category) {
-        spendingByCategory.push({
-          categoryId: catId,
-          name: category.name,
-          color: category.color,
-          icon: category.icon,
-          amountCents: data.amount,
-          count: data.count,
-          percentageOfTotal: 0,
-        });
-      }
-    }
-
-    spendingByCategory.sort((a, b) => b.amountCents - a.amountCents);
-    const totalCategorySpent = spendingByCategory.reduce(
-      (sum, c) => sum + c.amountCents,
-      0,
-    );
-
-    for (const cat of spendingByCategory) {
-      cat.percentageOfTotal =
-        totalCategorySpent > 0
-          ? Math.round((cat.amountCents / totalCategorySpent) * 1000) / 10
-          : 0;
-    }
-
-    const balanceHistory: BalanceHistoryItem[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const { month: m, year: y } = getPreviousMonth(month, year, i);
-      const key = `${y}-${m}`;
-      const monthData = monthlyBalances.get(key) || { income: 0, expense: 0 };
-      balanceHistory.push({
-        month: m,
-        year: y,
-        balanceCents: monthData.income - monthData.expense,
-      });
-    }
-
-    const recurringItems: RecurringItem[] = [];
-    const catalogPurchaseCount = new Map<string, number>();
-
-    for (const item of allShoppingItems) {
-      if (item.catalogItemId) {
-        const key = item.catalogItemId.toString();
-        const count = catalogPurchaseCount.get(key) || 0;
-        catalogPurchaseCount.set(key, count + 1);
-      }
-    }
-
-    for (const [catalogId, count] of catalogPurchaseCount) {
-      const catalog = catalogMap.get(catalogId);
-      if (catalog && count >= LIMITS.RECURRING_THRESHOLD) {
-        const currentMonthItem = flattenedCurrentItems.find(
-          (i) => i.catalogItemId?.toString() === catalogId,
-        );
-
-        recurringItems.push({
-          name: catalog.name,
-          unit: catalog.defaultUnit,
-          purchasedInLast6Months: count,
-          avgMonthlySpendCents: Math.round(
-            (catalog.lastPriceCents * count) / 6,
-          ),
-          boughtThisMonth: !!currentMonthItem,
-          lastPrice: catalog.lastPriceCents,
-        });
-      }
-    }
-
-    recurringItems.sort(
-      (a, b) => b.purchasedInLast6Months - a.purchasedInLast6Months,
-    );
-
-    const completedListsThisMonth = currentMonthLists.filter(
-      (l) => l.status === "completed",
-    );
-    const averageTicketCents =
-      completedListsThisMonth.length > 0
-        ? Math.round(
-            completedListsThisMonth.reduce((sum, l) => sum + l.totalCents, 0) /
-              completedListsThisMonth.length,
-          )
-        : 0;
-
-    return {
-      overview,
-      priceEvolution: {
-        repeatedItemsImpact: repeatedItemsImpact.slice(0, LIMITS.TOP_ITEMS),
-        totalRepeatedItemsDeltaCents: repeatedItemsImpact.reduce(
-          (sum, i) => sum + i.deltaCents,
-          0,
-        ),
-        topIncreases: topIncreases.slice(0, LIMITS.TOP_ITEMS),
-        topDecreases: topDecreases.slice(0, LIMITS.TOP_ITEMS),
-        avgPriceHistory,
-      },
-      spendingByCategory,
-      balanceHistory,
-      recurringItems: recurringItems.slice(0, LIMITS.RECURRING_ITEMS),
-      averageTicketCents,
-    };
+    return await getDashboardDataForUser(ctx, userId, args);
   },
 });

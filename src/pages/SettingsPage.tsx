@@ -1,6 +1,7 @@
 import { useState, useRef, ChangeEvent } from "react";
 import { useSettings } from "../hooks/useSettings";
 import { Link } from "react-router-dom";
+import { ConnectedAgents } from "../components/ConnectedAgents";
 import {
   User,
   Upload,
@@ -190,6 +191,8 @@ export function SettingsPage() {
         </span>
         <ChevronRight size={18} className="text-text-muted" />
       </Link>
+
+      <ConnectedAgents />
 
       <section className="bg-surface-card rounded-card border border-border-subtle p-6">
         <h2 className="text-lg font-semibold text-text-primary mb-4">
