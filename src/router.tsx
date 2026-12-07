@@ -8,6 +8,7 @@ import { ContactsPage } from "./pages/ContactsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { McpConsentPage } from "./pages/McpConsentPage";
+import { ConnectAiPage } from "./pages/ConnectAiPage";
 
 export const router = createBrowserRouter([
   {
@@ -49,6 +50,10 @@ export const router = createBrowserRouter([
       {
         path: "settings",
         element: <SettingsPage />,
+      },
+      {
+        path: "connect",
+        element: <ConnectAiPage />,
       },
     ],
   },

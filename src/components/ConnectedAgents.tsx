@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Bot, Unplug } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Bot, ChevronRight, Unplug } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -30,6 +31,14 @@ export function ConnectedAgents(): JSX.Element {
       <p className="text-sm text-text-secondary mb-4">
         Apps de IA que você autorizou a usar o Tucano, como o Claude.
       </p>
+
+      <Link
+        to="/connect"
+        className="flex items-center justify-between p-4 mb-4 rounded-input bg-accent-subtle border border-border-subtle text-text-primary font-medium hover:bg-surface-elevated transition-colors"
+      >
+        Como conectar ao Claude, ChatGPT e outros apps
+        <ChevronRight size={18} className="text-accent" />
+      </Link>
 
       {connections === undefined ? (
         <p className="text-sm text-text-muted">Carregando…</p>
