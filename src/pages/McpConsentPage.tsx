@@ -156,7 +156,7 @@ function Consent({ requestId }: ConsentProps): JSX.Element {
           type="button"
           disabled={busy}
           onClick={() => void decide(true)}
-          className="flex-1 px-4 py-2.5 rounded-button bg-accent-primary text-surface-page font-medium hover:bg-accent-primary/80 transition-colors disabled:opacity-50"
+          className="flex-1 px-4 py-2.5 rounded-button bg-accent text-surface-page font-medium hover:bg-accent-hover transition-colors disabled:opacity-50"
         >
           Autorizar
         </button>
