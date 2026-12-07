@@ -7,8 +7,13 @@ import { CategoriesPage } from "./pages/CategoriesPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { McpConsentPage } from "./pages/McpConsentPage";
 
 export const router = createBrowserRouter([
+  {
+    path: "/mcp/consent",
+    element: <McpConsentPage />,
+  },
   {
     path: "/",
     element: <App />,

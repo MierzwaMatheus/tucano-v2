@@ -545,3 +545,5 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
 
 export const { getAuthRequest, authorize, listConnections, revokeConnection } =
   mcp.api({ getUserId: getAuthUserId });
+
+export const { createApiKeyForUser } = mcp.internalApi();
