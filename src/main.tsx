@@ -1,6 +1,10 @@
 import { createRoot } from "react-dom/client";
 import { useConvexAuthFromGateKey } from "@gatekey/convex";
-import { createSessionStorageRefreshStore, GateKeyProvider } from "@gatekey/react";
+import { GateKeyAccessBoundary } from "@gatekey/convex/react";
+import {
+  createSessionStorageRefreshStore,
+  GateKeyProvider,
+} from "@gatekey/react";
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
 import { RouterProvider } from "react-router-dom";
 import "./index.css";
@@ -22,9 +26,11 @@ createRoot(document.getElementById("root")!).render(
     refreshStorage={refreshStorage}
   >
     <ConvexProviderWithAuth client={convex} useAuth={useConvexAuthFromGateKey}>
-      <AccountGate>
-        <RouterProvider router={router} />
-      </AccountGate>
+      <GateKeyAccessBoundary>
+        <AccountGate>
+          <RouterProvider router={router} />
+        </AccountGate>
+      </GateKeyAccessBoundary>
     </ConvexProviderWithAuth>
   </GateKeyProvider>,
 );
