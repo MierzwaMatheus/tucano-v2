@@ -52,5 +52,10 @@
     "vite": "^6.2.0",
     "vite-plugin-react-inspector": "^0.3.3",
     "vitest": "^4.1.2"
+  },
+  "overrides": {
+    "@gatekey/convex": {
+      "@gatekey/react": "$@gatekey/react"
+    }
   }
 }
