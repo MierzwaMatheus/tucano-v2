@@ -7,7 +7,7 @@ import {
   QueryCtx,
 } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
 
 export function generateId(): string {

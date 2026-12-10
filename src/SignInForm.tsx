@@ -1,77 +1,43 @@
-"use client";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useGateKey } from "@gatekey/react";
 import { useState } from "react";
-import { toast } from "sonner";
+import { useLogin } from "./lib/session";
 
+/** Entrada pelo GateKey: mesma conta dos outros apps; quem não tem conta cria lá. */
 export function SignInForm() {
-  const { signIn } = useAuthActions();
-  const [flow, setFlow] = useState<"signIn" | "signUp">("signIn");
+  const login = useLogin();
+  const { error } = useGateKey();
   const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const handleLogin = async () => {
+    setSubmitting(true);
+    setErrorMsg("");
+    try {
+      await login();
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Não foi possível entrar.");
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <div className="w-full">
-      <form
-        className="flex flex-col gap-form-field"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSubmitting(true);
-          const formData = new FormData(e.target as HTMLFormElement);
-          formData.set("flow", flow);
-          void signIn("password", formData).catch((error) => {
-            let toastTitle = "";
-            if (error.message.includes("Invalid password")) {
-              toastTitle = "Senha inválida. Tente novamente.";
-            } else {
-              toastTitle =
-                flow === "signIn"
-                  ? "Não foi possível entrar. Deseja criar uma conta?"
-                  : "Não foi possível criar conta. Deseja entrar?";
-            }
-            toast.error(toastTitle);
-            setSubmitting(false);
-          });
-        }}
+    <div className="w-full flex flex-col gap-4">
+      {(errorMsg || error) && (
+        <p className="text-sm text-status-error text-center">
+          {errorMsg || "Não foi possível entrar."}
+        </p>
+      )}
+      <button
+        type="button"
+        className="auth-button"
+        disabled={submitting}
+        onClick={() => void handleLogin()}
       >
-        <input
-          className="auth-input-field"
-          type="email"
-          name="email"
-          placeholder="Email"
-          required
-        />
-        <input
-          className="auth-input-field"
-          type="password"
-          name="password"
-          placeholder="Senha"
-          required
-        />
-        <button className="auth-button" type="submit" disabled={submitting}>
-          {flow === "signIn" ? "Entrar" : "Criar conta"}
-        </button>
-        <div className="text-center text-sm text-text-secondary">
-          <span>
-            {flow === "signIn"
-              ? "Não tem conta? "
-              : "Já tem conta? "}
-          </span>
-          <button
-            type="button"
-            className="text-accent hover:text-accent-hover hover:underline font-medium cursor-pointer"
-            onClick={() => setFlow(flow === "signIn" ? "signUp" : "signIn")}
-          >
-            {flow === "signIn" ? "Criar conta" : "Entrar"}
-          </button>
-        </div>
-      </form>
-      <div className="flex items-center justify-center my-3">
-        <hr className="my-4 grow border-border" />
-        <span className="mx-4 text-text-muted">ou</span>
-        <hr className="my-4 grow border-border" />
-      </div>
-      <button className="auth-button" onClick={() => void signIn("anonymous")}>
-        Entrar como anônimo
+        {submitting ? "Abrindo o GateKey..." : "Entrar com GateKey"}
       </button>
+      <p className="text-center text-sm text-text-secondary">
+        Primeira vez? Crie sua conta na mesma tela.
+      </p>
     </div>
   );
 }

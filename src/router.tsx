@@ -9,8 +9,13 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { McpConsentPage } from "./pages/McpConsentPage";
 import { ConnectAiPage } from "./pages/ConnectAiPage";
+import { CallbackPage } from "./pages/CallbackPage";
 
 export const router = createBrowserRouter([
+  {
+    path: "/callback",
+    element: <CallbackPage />,
+  },
   {
     path: "/mcp/consent",
     element: <McpConsentPage />,

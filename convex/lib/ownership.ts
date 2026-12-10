@@ -1,6 +1,5 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
-import { Auth } from "convex/server";
-import { DatabaseReader } from "../_generated/server";
+import { DatabaseReader, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { getAuthUserId } from "./currentUser";
 import { Doc, Id } from "../_generated/dataModel";
 
 export type OwnedTable =
@@ -23,7 +22,7 @@ export async function getOwned<T extends OwnedTable>(
   return doc;
 }
 
-export async function requireUserId(ctx: { auth: Auth }): Promise<Id<"users">> {
+export async function requireUserId(ctx: QueryCtx | MutationCtx): Promise<Id<"users">> {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new Error("Não autenticado");
   return userId;

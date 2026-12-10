@@ -2,13 +2,16 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import mcpTest from "@convex-dev/mcp/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { ALL, asGateKeyUser, gatekey, installFakeGateKey } from "./gatekeyFake";
 import schema from "../../convex/schema";
 import { api, internal } from "../../convex/_generated/api";
 import { mcp } from "../../convex/mcp";
 import { parseDate, parsePeriod, todayIso } from "../../convex/lib/mcpHelpers";
 
 const modules = import.meta.glob("../../convex/**/*.ts");
+
+beforeEach(() => installFakeGateKey());
 
 beforeAll(() => {
   process.env.CONVEX_SITE_URL = "https://example.convex.site";
@@ -25,11 +28,12 @@ function setup() {
   return t;
 }
 
-async function newUser(t, scopes?: string[]) {
+async function newUser(t, scopes?: string[], gkScopes: string[] = ALL) {
   const userId = await t.run((ctx) =>
     ctx.db.insert("users", { email: `${Math.random()}@test.dev` }),
   );
-  const asUser = t.withIdentity({ subject: `${userId}|session` });
+  const asUser = await asGateKeyUser(t, userId, gkScopes);
+  const sub = asUser.sub;
   const { apiKey } = await t.action(internal.mcp.createApiKeyForUser, {
     userId,
     name: "test",
@@ -60,10 +64,59 @@ async function newUser(t, scopes?: string[]) {
     }
     return { status: res.status, body, text, data, isError: !!body.result?.isError };
   };
-  return { userId, asUser, call };
+  return { userId, sub, asUser, call };
 }
 
 describe("MCP do Tucano", () => {
+  test("o agente só age com a permissão que a pessoa tem hoje no GateKey", async () => {
+    const t = setup();
+    const leitor = await newUser(t, undefined, ["tucano:read"]);
+    expect((await leitor.call("list_categories")).isError).toBe(false);
+    const criar = await leitor.call("add_transaction", {
+      name: "Mercado",
+      amount: 10,
+      type: "despesa",
+    });
+    expect(criar.isError).toBe(true);
+    expect(criar.text).toMatch(/permissão/);
+    expect(await t.run((ctx) => ctx.db.query("transactions").collect())).toHaveLength(0);
+  });
+
+  test("acesso suspenso ou retirado no GateKey corta o agente na hora", async () => {
+    const t = setup();
+    const a = await newUser(t);
+    expect((await a.call("list_categories")).isError).toBe(false);
+    gatekey.set(a.sub, { scopes: ALL, suspended: true });
+    const suspenso = await a.call("list_categories");
+    expect(suspenso.isError).toBe(true);
+    expect(suspenso.text).toMatch(/suspenso/);
+    gatekey.delete(a.sub);
+    expect((await a.call("list_categories")).isError).toBe(true);
+  });
+
+  test("conta sem login pelo GateKey não usa o agente", async () => {
+    const t = setup();
+    const userId = await t.run((ctx) => ctx.db.insert("users", { email: "velho@test.dev" }));
+    const { apiKey } = await t.action(internal.mcp.createApiKeyForUser, { userId, name: "x" });
+    const res = await t.fetch("/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_categories", arguments: {} },
+      }),
+    });
+    const body = await res.json();
+    expect(body.result?.isError).toBe(true);
+    expect(body.result.content[0].text).toMatch(/GateKey/);
+  });
+
   test("lint sem alertas", () => {
     expect(mcp.lint()).toEqual([]);
   });
