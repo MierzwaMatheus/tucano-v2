@@ -4,6 +4,7 @@ import { getAccessFromIdentity, hasAccess } from "@gatekey/convex/server";
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { assertNotRevoked } from "../gatekeyRevocations";
 import { gatekeyConfig } from "./gatekey";
 import { NEEDS, type Permission } from "./gatekeyServer";
 
@@ -49,6 +50,7 @@ export function profileOf(identity: Identity): { name?: string; picture?: string
 export async function currentUserId(ctx: Ctx, need?: Permission): Promise<Id<"users"> | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity || !isGateKey(identity)) return null;
+  await assertNotRevoked(ctx, identity);
   if (
     need &&
     !hasAccess(getAccessFromIdentity(identity as Record<string, unknown>), { scope: need })

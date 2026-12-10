@@ -3,7 +3,7 @@
 // Corte imediato (back-channel logout): o GateKey avisa em POST /gatekey/logout e o Tucano
 // recusa, na hora, o token com `gv` menor que o do aviso.
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../../convex/schema";
 import { api, internal } from "../../convex/_generated/api";
 import { ISSUER, gkIdentity, installFakeGateKey } from "./gatekeyFake";
@@ -55,8 +55,8 @@ function post(t, token?: string) {
 
 const rows = (t) => t.run((ctx) => ctx.db.query("gatekeyRevocations").collect());
 
-beforeEach(async () => {
-  installFakeGateKey();
+// Uma chave só para o arquivo: o JWKS remoto fica em cache por URL.
+beforeAll(async () => {
   const pair = await crypto.subtle.generateKey(
     { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
     true,
@@ -65,6 +65,10 @@ beforeEach(async () => {
   privateKey = pair.privateKey;
   const pub = await crypto.subtle.exportKey("jwk", pair.publicKey);
   jwks = { keys: [{ ...pub, kid: KID, alg: "RS256", use: "sig" }] };
+});
+
+beforeEach(() => {
+  installFakeGateKey();
   process.env.GATEKEY_JWKS_URL = JWKS_URL;
   const base = globalThis.fetch;
   vi.stubGlobal("fetch", async (input, init) =>
