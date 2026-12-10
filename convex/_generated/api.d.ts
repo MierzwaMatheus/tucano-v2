@@ -15,6 +15,7 @@ import type * as categories from "../categories.js";
 import type * as contacts from "../contacts.js";
 import type * as creditCards from "../creditCards.js";
 import type * as dashboard from "../dashboard.js";
+import type * as gatekeyRevocations from "../gatekeyRevocations.js";
 import type * as http from "../http.js";
 import type * as lib_currentUser from "../lib/currentUser.js";
 import type * as lib_gatekey from "../lib/gatekey.js";
@@ -50,6 +51,7 @@ declare const fullApi: ApiFromModules<{
   contacts: typeof contacts;
   creditCards: typeof creditCards;
   dashboard: typeof dashboard;
+  gatekeyRevocations: typeof gatekeyRevocations;
   http: typeof http;
   "lib/currentUser": typeof lib_currentUser;
   "lib/gatekey": typeof lib_gatekey;
