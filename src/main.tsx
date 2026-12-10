@@ -5,6 +5,7 @@ import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
 import { RouterProvider } from "react-router-dom";
 import "./index.css";
 import { AccountGate } from "./AccountGate";
+import { gatekeyFront } from "./lib/gatekey";
 import { router } from "./router";
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
@@ -13,8 +14,8 @@ const refreshStorage = createSessionStorageRefreshStore("tucano:rt");
 
 createRoot(document.getElementById("root")!).render(
   <GateKeyProvider
-    issuer="https://auth.mmlo.app/t/mmlo"
-    clientId="tucano"
+    issuer={gatekeyFront.issuer}
+    clientId={gatekeyFront.clientId}
     redirectUri={`${window.location.origin}/callback`}
     postLogoutRedirectUri={`${window.location.origin}/`}
     scopes={["openid", "profile", "email", "offline_access"]}

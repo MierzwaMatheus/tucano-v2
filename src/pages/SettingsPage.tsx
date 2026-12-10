@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { ExternalLink, User, Tag, ChevronRight } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { ConnectedAgents } from "../components/ConnectedAgents";
+import { gatekeyFront } from "../lib/gatekey";
 
-const GATEKEY_ACCOUNT_URL = "https://auth.mmlo.app/conta";
 
 export function SettingsPage() {
   const user = useQuery(api.users.getCurrentUser);
@@ -39,7 +39,7 @@ export function SettingsPage() {
           seus apps.
         </p>
         <a
-          href={GATEKEY_ACCOUNT_URL}
+          href={gatekeyFront.accountUrl}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-2 px-4 py-2 rounded-button bg-surface-elevated text-text-secondary font-medium hover:bg-surface-elevated/80 transition-colors"
