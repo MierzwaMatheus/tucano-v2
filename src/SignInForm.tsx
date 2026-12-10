@@ -1,4 +1,4 @@
-import { useGateKey } from "@gatekey/react";
+import { describeGateKeyError, useGateKey } from "@gatekey/react";
 import { useState } from "react";
 import { useLogin } from "./lib/session";
 
@@ -7,25 +7,31 @@ export function SignInForm() {
   const login = useLogin();
   const { error } = useGateKey();
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [loginError, setLoginError] = useState<unknown>(null);
 
   const handleLogin = async () => {
     setSubmitting(true);
-    setErrorMsg("");
+    setLoginError(null);
     try {
       await login();
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : "Não foi possível entrar.");
+      setLoginError(e);
       setSubmitting(false);
     }
   };
 
+  const failure = loginError ?? error;
+  const described = failure ? describeGateKeyError(failure, { appName: "Tucano" }) : null;
+
   return (
     <div className="w-full flex flex-col gap-4">
-      {(errorMsg || error) && (
-        <p className="text-sm text-status-error text-center">
-          {errorMsg || "Não foi possível entrar."}
-        </p>
+      {described && (
+        <div className="text-center">
+          <p className="text-sm text-status-error">{described.message}</p>
+          {described.code && (
+            <p className="mt-1 text-xs text-text-secondary">Código: {described.code}</p>
+          )}
+        </div>
       )}
       <button
         type="button"

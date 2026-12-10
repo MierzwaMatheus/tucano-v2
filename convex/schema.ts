@@ -12,6 +12,13 @@ const applicationTables = {
     .index("by_sub", ["sub"])
     .index("by_user", ["userId"]),
 
+  /** Aviso de corte imediato do GateKey: tokens da pessoa com `gv` menor que este são recusados. */
+  gatekeyRevocations: defineTable({
+    sub: v.string(),
+    gv: v.number(),
+    revokedAt: v.number(),
+  }).index("by_sub", ["sub"]),
+
   users: defineTable({
     email: v.string(),
     name: v.optional(v.string()),

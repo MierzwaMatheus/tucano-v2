@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalQuery, mutation, type MutationCtx } from "./_generated/server";
+import { assertNotRevoked } from "./gatekeyRevocations";
 import { currentUserId, emailOf, isGateKey, profileOf } from "./lib/currentUser";
 
 /**
@@ -12,6 +13,7 @@ export const ensure = mutation({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity || !isGateKey(identity)) throw new ConvexError("Usuário não autenticado");
+    await assertNotRevoked(ctx, identity);
     const linked = await ctx.db
       .query("gatekeyAccounts")
       .withIndex("by_sub", (q) => q.eq("sub", identity.subject))
