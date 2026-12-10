@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useLogout } from "../lib/session";
 import { useNavigate } from "react-router-dom";
 import { Settings, LogOut } from "lucide-react";
 
@@ -11,7 +11,7 @@ interface Props {
 
 export function UserMenu({ onClose }: Props) {
   const navigate = useNavigate();
-  const { signOut } = useAuthActions();
+  const signOut = useLogout();
   const user = useQuery(api.users.getCurrentUser);
   const [isLoading, setIsLoading] = useState(false);
 
