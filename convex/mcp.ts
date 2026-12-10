@@ -1,10 +1,42 @@
 import { createTool, McpServer } from "@convex-dev/mcp";
-import { getAuthUserId } from "@convex-dev/auth/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import type { ActionCtx, QueryCtx } from "./_generated/server";
+import { currentUserId } from "./lib/currentUser";
+import { gateKeyDenial, type Permission } from "./lib/gatekeyServer";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
-const tool = createTool<Id<"users">>();
+const baseTool = createTool<Id<"users">>();
+
+/**
+ * O agente age em nome da pessoa: a cada uso, confere no GateKey se ela ainda tem a
+ * permissão (e não está suspensa). Conta que nunca entrou pelo GateKey não usa o agente.
+ */
+async function requireGateKeyAccess(
+  ctx: Pick<ActionCtx, "runQuery">,
+  userId: Id<"users">,
+  need: Permission,
+): Promise<void> {
+  const sub = await ctx.runQuery(internal.account.gatekeySubOf, { userId });
+  if (!sub) {
+    throw new ConvexError("Entre no Tucano pelo GateKey e conecte o agente de novo.");
+  }
+  const denial = await gateKeyDenial(sub, need);
+  if (denial) throw new ConvexError(denial);
+}
+
+// Toda ferramenta passa pela conferência no GateKey antes de rodar.
+const tool = ((def: {
+  scope?: string;
+  handler: (ctx: ActionCtx, args: unknown, user: { userId: Id<"users"> }) => unknown;
+}) =>
+  baseTool({
+    ...def,
+    handler: async (ctx: ActionCtx, args: unknown, user: { userId: Id<"users"> }) => {
+      await requireGateKeyAccess(ctx, user.userId, def.scope === WRITE ? "tucano:write" : "tucano:read");
+      return await def.handler(ctx, args, user);
+    },
+  } as never)) as unknown as typeof baseTool;
 
 const READ = "tucano:read";
 const WRITE = "tucano:write";
@@ -544,6 +576,12 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
 });
 
 export const { getAuthRequest, authorize, listConnections, revokeConnection } =
-  mcp.api({ getUserId: getAuthUserId });
+  mcp.api({
+    getUserId: async (ctx): Promise<Id<"users"> | null> => {
+      const c = ctx as unknown as QueryCtx & Partial<Pick<ActionCtx, "runQuery">>;
+      if ("db" in c && c.db) return await currentUserId(c);
+      return await (ctx as unknown as ActionCtx).runQuery(internal.account.currentUser, {});
+    },
+  });
 
 export const { createApiKeyForUser } = mcp.internalApi();

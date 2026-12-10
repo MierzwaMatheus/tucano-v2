@@ -1,7 +1,7 @@
 import { v, ObjectType } from "convex/values";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
 
 export async function listShoppingListsForUser(

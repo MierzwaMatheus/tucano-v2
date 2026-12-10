@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as account from "../account.js";
 import type * as aiAgent from "../aiAgent.js";
 import type * as auth from "../auth.js";
 import type * as categories from "../categories.js";
@@ -15,6 +16,9 @@ import type * as contacts from "../contacts.js";
 import type * as creditCards from "../creditCards.js";
 import type * as dashboard from "../dashboard.js";
 import type * as http from "../http.js";
+import type * as lib_currentUser from "../lib/currentUser.js";
+import type * as lib_gatekey from "../lib/gatekey.js";
+import type * as lib_gatekeyServer from "../lib/gatekeyServer.js";
 import type * as lib_mcpHelpers from "../lib/mcpHelpers.js";
 import type * as lib_ownership from "../lib/ownership.js";
 import type * as lib_pix from "../lib/pix.js";
@@ -39,6 +43,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  account: typeof account;
   aiAgent: typeof aiAgent;
   auth: typeof auth;
   categories: typeof categories;
@@ -46,6 +51,9 @@ declare const fullApi: ApiFromModules<{
   creditCards: typeof creditCards;
   dashboard: typeof dashboard;
   http: typeof http;
+  "lib/currentUser": typeof lib_currentUser;
+  "lib/gatekey": typeof lib_gatekey;
+  "lib/gatekeyServer": typeof lib_gatekeyServer;
   "lib/mcpHelpers": typeof lib_mcpHelpers;
   "lib/ownership": typeof lib_ownership;
   "lib/pix": typeof lib_pix;

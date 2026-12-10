@@ -3,6 +3,15 @@ import { v } from "convex/values";
 import { authTables } from "@convex-dev/auth/server";
 
 const applicationTables = {
+  /** Conta do GateKey (`sub`) ligada a uma conta do Tucano. */
+  gatekeyAccounts: defineTable({
+    sub: v.string(),
+    userId: v.id("users"),
+    linkedAt: v.number(),
+  })
+    .index("by_sub", ["sub"])
+    .index("by_user", ["userId"]),
+
   users: defineTable({
     email: v.string(),
     name: v.optional(v.string()),
