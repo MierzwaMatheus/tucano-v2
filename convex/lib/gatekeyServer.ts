@@ -1,7 +1,7 @@
 // Conferência no GateKey feita pelo servidor do Tucano (o agente do MCP não traz o
 // token do GateKey): pede um token com a credencial de servidor do app e lê o acesso atual
 // da pessoa (permissões e suspensão) na API de gestão.
-import { GATEKEY_CLIENT_ID, GATEKEY_ISSUER } from "./gatekey";
+import { gatekeyConfig } from "./gatekey";
 
 export type Permission = "tucano:read" | "tucano:write";
 
@@ -16,12 +16,13 @@ async function serverToken(): Promise<string> {
   if (cached && cached.until > Date.now()) return cached.token;
   const secret = process.env.GATEKEY_SERVER_SECRET;
   if (!secret) throw new Error("GATEKEY_SERVER_SECRET não configurado no Tucano.");
-  const res = await fetch(`${GATEKEY_ISSUER}/token`, {
+  const { clientId, serverBase } = gatekeyConfig();
+  const res = await fetch(`${serverBase}/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "client_credentials",
-      client_id: GATEKEY_CLIENT_ID,
+      client_id: clientId,
       client_secret: secret,
       scope: "grants:read",
     }).toString(),
@@ -42,7 +43,7 @@ type GrantsResponse = {
 /** Mensagem de recusa, ou null se a conta do GateKey (`sub`) tem a permissão agora. */
 export async function gateKeyDenial(sub: string, need: Permission): Promise<string | null> {
   const res = await fetch(
-    `${GATEKEY_ISSUER}/api/v1/grants?userId=${encodeURIComponent(sub)}`,
+    `${gatekeyConfig().serverBase}/api/v1/grants?userId=${encodeURIComponent(sub)}`,
     { headers: { Authorization: `Bearer ${await serverToken()}` } },
   );
   if (res.status === 401) cached = null;

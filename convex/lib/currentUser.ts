@@ -4,7 +4,7 @@ import { getAccessFromIdentity, hasAccess } from "@gatekey/convex/server";
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { GATEKEY_ISSUER } from "./gatekey";
+import { gatekeyConfig } from "./gatekey";
 import { NEEDS, type Permission } from "./gatekeyServer";
 
 export type { Permission };
@@ -13,7 +13,7 @@ type Ctx = QueryCtx | MutationCtx;
 type Identity = NonNullable<Awaited<ReturnType<QueryCtx["auth"]["getUserIdentity"]>>>;
 
 export function isGateKey(identity: Identity): boolean {
-  return identity.issuer.replace(/\/$/, "") === GATEKEY_ISSUER;
+  return identity.issuer.replace(/\/$/, "") === gatekeyConfig().issuer;
 }
 
 function parse(value: unknown): unknown {
