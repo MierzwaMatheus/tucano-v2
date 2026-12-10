@@ -5,6 +5,7 @@ import { expect, test, describe } from "vitest";
 import schema from "../../convex/schema";
 import { api } from "../../convex/_generated/api";
 
+import { asGateKeyUser } from "./gatekeyFake";
 const modules = import.meta.glob("../../convex/**/*.ts");
 
 async function setup() {
@@ -17,8 +18,8 @@ async function setup() {
     t,
     a,
     b,
-    asA: t.withIdentity({ subject: `${a}|s1` }),
-    asB: t.withIdentity({ subject: `${b}|s2` }),
+    asA: await asGateKeyUser(t, a),
+    asB: await asGateKeyUser(t, b),
   };
 }
 
