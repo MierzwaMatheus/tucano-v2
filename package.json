@@ -15,8 +15,8 @@
   "dependencies": {
     "@convex-dev/auth": "^0.0.80",
     "@convex-dev/mcp": "0.1.0-alpha.7",
-    "@gatekey/convex": "file:vendor/gatekey-convex-0.1.0.tgz",
-    "@gatekey/react": "file:vendor/gatekey-react-0.1.0.tgz",
+    "@gatekey/convex": "file:vendor/gatekey-convex-0.2.0.tgz",
+    "@gatekey/react": "file:vendor/gatekey-react-0.2.0.tgz",
     "clsx": "^2.1.1",
     "convex": "^1.51.1",
     "lucide-react": "^1.7.0",
