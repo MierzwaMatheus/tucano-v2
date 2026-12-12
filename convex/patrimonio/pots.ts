@@ -495,6 +495,7 @@ export const mcpManagePot = internalMutation({
   },
   handler: async (ctx, args) =>
     asToolError(async () => {
+      if (args.action === "create") await ensureReserveForUser(ctx, args.userId, Date.now());
       const potId = args.pot
         ? (await resolvePot(ctx, args.userId, args.pot))._id
         : undefined;
@@ -528,6 +529,7 @@ export const mcpAddDeposit = internalMutation({
   args: { userId: v.id("users"), pot: v.string(), amount: v.number() },
   handler: async (ctx, args) =>
     asToolError(async () => {
+      await ensureReserveForUser(ctx, args.userId, Date.now());
       const pot = await resolvePot(ctx, args.userId, args.pot);
       return await addDepositForUser(
         ctx,
