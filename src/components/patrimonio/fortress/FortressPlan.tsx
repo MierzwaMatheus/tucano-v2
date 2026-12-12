@@ -30,6 +30,7 @@ const DASH_FINE = "2 2";
 const GATE_HALF = 15;
 const COTA_X = 52;
 const LABEL_MAX = 18;
+const LABEL_CLEARANCE = 12;
 const TOWER_LEVEL_H = (GROUND_Y - TOWER_TOP) / TOWER_LEVELS;
 const STEP_DELAY_MS = 70;
 
@@ -133,7 +134,16 @@ function Walls({
           <g key={r} data-course={state} className="motion-safe:animate-light-up" style={delay(r)}>
             <rect x={WALL_X} y={y} width={width} height={COURSE_H} className={cn(LIT_FILL[state], "stroke-accent")} strokeWidth={1} />
             {joints.map((x) => (
-              <line key={x} x1={x} y1={y} x2={x} y2={y + COURSE_H} className="stroke-accent" strokeWidth={0.8} />
+              <line
+                key={x}
+                x1={x}
+                y1={y}
+                x2={x}
+                y2={y + COURSE_H}
+                className="stroke-accent"
+                strokeWidth={state === "solid" ? 0.8 : 0.5}
+                strokeDasharray={state === "solid" ? undefined : DASH_FINE}
+              />
             ))}
           </g>
         );
@@ -233,12 +243,13 @@ function Cota({
   hasReserve: boolean;
 }): JSX.Element {
   const builtTop = GROUND_Y - builtCourses * COURSE_H;
+  const monthsY = hasReserve && builtTop - WALL_TOP < LABEL_CLEARANCE ? WALL_TOP - 6 : WALL_TOP + 3;
   return (
     <g>
       <line x1={COTA_X} y1={WALL_TOP} x2={COTA_X} y2={GROUND_Y} className={LINE} strokeWidth={0.8} />
       <line x1={COTA_X - 5} y1={WALL_TOP} x2={COTA_X + 5} y2={WALL_TOP} className={LINE} strokeWidth={1} />
       <line x1={COTA_X - 5} y1={GROUND_Y} x2={COTA_X + 5} y2={GROUND_Y} className={LINE} strokeWidth={1} />
-      <text x={COTA_X - 8} y={WALL_TOP + 3} textAnchor="end" className={cn(TEXT, "fill-blueprint-line")}>
+      <text x={COTA_X - 8} y={monthsY} textAnchor="end" className={cn(TEXT, "fill-blueprint-line")}>
         {`${months} MESES`}
       </text>
       {hasReserve && (
