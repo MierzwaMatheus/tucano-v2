@@ -1,5 +1,10 @@
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import {
+  handleCallbackQuery,
+  sendTelegramMessage,
+  type TelegramCallbackQuery,
+} from "./patrimonio/telegram";
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const TELEGRAM_SECRET = process.env.TELEGRAM_SECRET;
@@ -38,7 +43,8 @@ interface TelegramMessage {
 }
 
 interface TelegramUpdate {
-  message: TelegramMessage;
+  message?: TelegramMessage;
+  callback_query?: TelegramCallbackQuery;
 }
 
 export const telegramWebhook = httpAction(async (ctx, request) => {
@@ -52,6 +58,10 @@ export const telegramWebhook = httpAction(async (ctx, request) => {
 
     const body = await request.json();
     const update = body as TelegramUpdate;
+
+    if (update.callback_query) {
+      return await handleCallbackQuery(ctx, update.callback_query, TELEGRAM_SECRET);
+    }
 
     if (!update.message) {
       return new Response("OK");
@@ -195,23 +205,6 @@ export const telegramWebhook = httpAction(async (ctx, request) => {
     );
   }
 });
-
-async function sendTelegramMessage(
-  chatId: number,
-  text: string,
-): Promise<void> {
-  await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-      parse_mode: "HTML",
-    }),
-  });
-}
 
 async function downloadTelegramFile(fileId: string): Promise<string> {
   const getFileResponse = await fetch(
