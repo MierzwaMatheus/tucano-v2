@@ -5,6 +5,7 @@ import { ShoppingPage } from "./pages/ShoppingPage";
 import { CardsPage } from "./pages/CardsPage";
 import { CategoriesPage } from "./pages/CategoriesPage";
 import { ContactsPage } from "./pages/ContactsPage";
+import { PatrimonioPage } from "./pages/PatrimonioPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { McpConsentPage } from "./pages/McpConsentPage";
@@ -51,6 +52,10 @@ export const router = createBrowserRouter([
       {
         path: "contacts",
         element: <ContactsPage />,
+      },
+      {
+        path: "patrimonio",
+        element: <PatrimonioPage />,
       },
       {
         path: "settings",
