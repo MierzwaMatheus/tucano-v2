@@ -107,6 +107,7 @@ export interface HeroView {
     xp: number;
     createdAt: number;
   }[];
+  seasonEncountersWon: number;
 }
 
 export interface FortressPartView {
@@ -145,6 +146,24 @@ export interface WeeklyReviewView {
   };
   pendingTransfers: PotMovementView[];
   reward: RewardView | null;
+  pendingChests: {
+    reviewId: Id<"weeklyReviews">;
+    weekStart: string;
+  }[];
+}
+
+export type ReviewStep = "transfers" | "balances" | "bestiary";
+
+export interface ChestResult {
+  reward: RewardView;
+  reviewDone: boolean;
+  xpAwarded: number;
+}
+
+export interface RewardsView {
+  inventory: RewardView[];
+  scrolls: RewardView[];
+  funBudgetLeftCents: number;
 }
 
 export interface RewardView {
@@ -159,6 +178,8 @@ export interface RewardView {
 
 export interface BestiaryEntry {
   trigger: WishTrigger;
+  creature: string;
+  commonHour: number | null;
   total: number;
   heldCount: number;
   givenUpCount: number;
@@ -169,8 +190,14 @@ export interface BestiaryEntry {
 
 export interface BestiaryView {
   weekStart: string;
+  scope: "season" | "all";
   entries: BestiaryEntry[];
   weekEntries: BestiaryEntry[];
+  villain: {
+    trigger: WishTrigger;
+    creature: string;
+    total: number;
+  } | null;
 }
 
 export interface SeasonView {
