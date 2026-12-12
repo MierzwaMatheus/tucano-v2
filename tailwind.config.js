@@ -59,6 +59,9 @@ module.exports = {
         "blueprint-grid":
           "linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)",
       },
+      aspectRatio: {
+        plan: "342 / 240",
+      },
       backgroundSize: {
         grid: "24px 24px",
       },
