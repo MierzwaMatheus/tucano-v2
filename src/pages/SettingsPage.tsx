@@ -1,6 +1,6 @@
 import { useQuery } from "convex/react";
 import { Link } from "react-router-dom";
-import { ExternalLink, User, Tag, ChevronRight } from "lucide-react";
+import { ExternalLink, User, Tag, Users, ChevronRight } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { ConnectedAgents } from "../components/ConnectedAgents";
 import { gatekeyFront } from "../lib/gatekey";
@@ -56,6 +56,17 @@ export function SettingsPage() {
         <span className="flex items-center gap-3 text-text-primary font-semibold">
           <Tag size={18} className="text-accent" />
           Categorias
+        </span>
+        <ChevronRight size={18} className="text-text-muted" />
+      </Link>
+
+      <Link
+        to="/contacts"
+        className="flex items-center justify-between bg-surface-card rounded-card border border-border-subtle p-6 mb-4 hover:bg-surface-elevated transition-colors"
+      >
+        <span className="flex items-center gap-3 text-text-primary font-semibold">
+          <Users size={18} className="text-accent" />
+          Contatos
         </span>
         <ChevronRight size={18} className="text-text-muted" />
       </Link>

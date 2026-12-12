@@ -9,14 +9,14 @@ import {
   ArrowLeftRight,
   Target,
   CreditCard,
-  Users,
+  Castle,
   Settings,
   User,
   BarChart3,
 } from "lucide-react";
 
 type Tab =
-  "finance" | "shopping" | "cards" | "dashboard" | "contacts" | "settings";
+  "finance" | "shopping" | "cards" | "dashboard" | "patrimonio" | "settings";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode; path: string }[] =
   [
@@ -45,10 +45,10 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode; path: string }[] =
       path: "/dashboard",
     },
     {
-      id: "contacts",
-      label: "Contatos",
-      icon: <Users size={20} />,
-      path: "/contacts",
+      id: "patrimonio",
+      label: "Patrimônio",
+      icon: <Castle size={20} />,
+      path: "/patrimonio",
     },
     {
       id: "settings",
@@ -66,7 +66,7 @@ export default function App() {
 
   const pathTab = location.pathname.slice(1);
   const currentTab = (
-    pathTab === "categories" || pathTab === "connect"
+    pathTab === "categories" || pathTab === "connect" || pathTab === "contacts"
       ? "settings"
       : pathTab || "finance"
   ) as Tab;
