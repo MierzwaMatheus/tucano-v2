@@ -8,6 +8,7 @@ import {
   type MutationCtx,
 } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
+import { asToolError } from "../lib/mcpHelpers";
 import { requireUserId } from "../lib/ownership";
 import { DEFAULT_RESERVE_MONTHS, reserveTargetCents } from "../lib/patrimonio";
 import { localParts } from "./gameClock";
@@ -154,5 +155,5 @@ export const getSettingsInternal = internalQuery({
 export const updateSettingsInternal = internalMutation({
   args: { userId: v.id("users"), ...settingsPatch },
   handler: async (ctx, { userId, ...patch }): Promise<PatrimonioSettingsView> =>
-    await updateSettingsFor(ctx, userId, patch, Date.now()),
+    await asToolError(() => updateSettingsFor(ctx, userId, patch, Date.now())),
 });

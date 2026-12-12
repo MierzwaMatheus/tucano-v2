@@ -8,6 +8,7 @@ import {
   type MutationCtx,
 } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { asToolError } from "../lib/mcpHelpers";
 import { requireUserId } from "../lib/ownership";
 import { weekStartFor } from "../lib/patrimonio";
 import { localParts } from "./gameClock";
@@ -168,5 +169,5 @@ export const getWeeklyReviewInternal = internalQuery({
 export const completeReviewStepInternal = internalMutation({
   args: { userId: v.id("users"), step: reviewStep },
   handler: async (ctx, { userId, step }): Promise<WeeklyReviewView> =>
-    await completeReviewStepFor(ctx, userId, step, Date.now()),
+    await asToolError(() => completeReviewStepFor(ctx, userId, step, Date.now())),
 });

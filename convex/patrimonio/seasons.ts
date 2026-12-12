@@ -8,6 +8,7 @@ import {
   type MutationCtx,
 } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { asToolError } from "../lib/mcpHelpers";
 import { requireUserId } from "../lib/ownership";
 import { levelFor } from "../lib/patrimonio";
 import { addMonthsMs, formatCents } from "./gameClock";
@@ -295,7 +296,7 @@ export const getChronicle = query({
 export const manageSeasonInternal = internalMutation({
   args: { userId: v.id("users"), ...manageSeasonArgs },
   handler: async (ctx, { userId, ...input }): Promise<SeasonView> =>
-    await manageSeasonFor(ctx, userId, input, Date.now()),
+    await asToolError(() => manageSeasonFor(ctx, userId, input, Date.now())),
 });
 
 export const getActiveSeasonInternal = internalQuery({

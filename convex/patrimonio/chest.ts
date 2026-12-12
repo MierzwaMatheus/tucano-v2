@@ -8,12 +8,15 @@ import {
   type MutationCtx,
 } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { asToolError } from "../lib/mcpHelpers";
 import { requireUserId } from "../lib/ownership";
 import { awardXp } from "./core";
 import { formatCents, monthStartMs } from "./gameClock";
 import { rewardView } from "./gameViews";
+import { hasChestWaiting, reviewForWeek } from "./review";
 import { activeSeasonFor } from "./seasons";
 import { getSettingsFor } from "./settings";
+import { weekStartFor } from "../lib/patrimonio";
 import type { ChestResult, RewardsView } from "./types";
 
 export const SCROLL_CHANCE = 0.15;
@@ -187,10 +190,36 @@ export const listRewards = query({
   },
 });
 
+export async function chestReviewFor(
+  db: DatabaseReader,
+  userId: Id<"users">,
+  nowMs: number,
+): Promise<Id<"weeklyReviews">> {
+  const current = await reviewForWeek(db, userId, weekStartFor(nowMs));
+  if (current && hasChestWaiting(current)) return current._id;
+  const all = await db
+    .query("weeklyReviews")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const waiting = all
+    .filter((r) => r.status === "open" && hasChestWaiting(r))
+    .sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+  if (waiting.length === 0) {
+    throw new Error(
+      "Não há baú para abrir: conclua as transferências, os saldos e o bestiário da revisão antes.",
+    );
+  }
+  return waiting[0]._id;
+}
+
 export const openChestInternal = internalMutation({
-  args: { userId: v.id("users"), reviewId: v.id("weeklyReviews") },
+  args: { userId: v.id("users"), reviewId: v.optional(v.id("weeklyReviews")) },
   handler: async (ctx, { userId, reviewId }): Promise<ChestResult> =>
-    await openChestFor(ctx, userId, reviewId, Date.now(), Math.random),
+    await asToolError(async () => {
+      const nowMs = Date.now();
+      const id = reviewId ?? (await chestReviewFor(ctx.db, userId, nowMs));
+      return await openChestFor(ctx, userId, id, nowMs, Math.random);
+    }),
 });
 
 export const listRewardsInternal = internalQuery({
