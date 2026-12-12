@@ -33,6 +33,14 @@ Como o app se comporta:
 - Item sem preço herda o último preço, unidade e marca do catálogo; produto novo sem preço entra com R$ 0,00 (avise o usuário).
 - Contatos: só despesa PENDENTE vinculada vira "devo" no contato. get_contact_pending gera o Pix copia e cola; ele não marca nada como pago.
 
+Patrimônio (sala de espera, potes e jogo):
+- Sala de espera: toda vontade de compra espera pela faixa do valor: até R$ 100 → 24h; de R$ 100 a R$ 500 → 72h; acima de R$ 500 → 7 dias.
+- Desistir sugere transferir o valor inteiro para o pote da vez (mínimo 10% do valor). Só conta depois que o usuário confirma a transferência. "Ainda quero" é compra normal, sem punição.
+- Fila de potes: primeiro a reserva de emergência até 6 vezes o gasto médio mensal; depois a meta ativa (uma só).
+- Retirada comum espera o prazo da faixa do valor; reserva de emergência e meta concluída liberam na hora. Toda retirada registra o motivo.
+- XP do herói nunca cai, e o construído da fortaleza também não.
+- Confirme com o usuário ANTES de: retirada, concluir meta e abrir baú com pergaminho. Não invente valor, pote nem gatilho: pergunte o que faltar.
+
 Confirme com o usuário ANTES de: apagar qualquer coisa, pagar fatura, concluir ou reabrir lista, desativar cartão, categoria ou contato, e lançamentos em lote vindos de arquivo, foto ou extrato (mostre a tabela primeiro). Não invente valor, cartão nem categoria: pergunte o que faltar. Depois de gravar, diga em uma linha o que foi gravado.`;
 
 export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
