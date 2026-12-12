@@ -175,6 +175,239 @@ const applicationTables = {
     .index("by_user", ["userId"])
     .index("by_user_type", ["userId", "type"]),
 
+  wishes: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    amountCents: v.number(),
+    trigger: v.union(
+      v.literal("tedio"),
+      v.literal("estresse"),
+      v.literal("anuncio"),
+      v.literal("outro"),
+    ),
+    triggerNote: v.optional(v.string()),
+    tier: v.union(v.literal("small"), v.literal("medium"), v.literal("large")),
+    status: v.union(
+      v.literal("waiting"),
+      v.literal("due"),
+      v.literal("bought"),
+      v.literal("given_up"),
+      v.literal("scroll"),
+    ),
+    releaseAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+    transferredCents: v.optional(v.number()),
+    potId: v.optional(v.id("savingsPots")),
+    transactionId: v.optional(v.id("transactions")),
+    rewardId: v.optional(v.id("rewards")),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_status", ["userId", "status"])
+    .index("by_status_release", ["status", "releaseAt"]),
+
+  savingsPots: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    kind: v.union(v.literal("emergency"), v.literal("goal")),
+    status: v.union(
+      v.literal("active"),
+      v.literal("queued"),
+      v.literal("completed"),
+      v.literal("archived"),
+    ),
+    targetCents: v.number(),
+    balanceCents: v.number(),
+    builtMaxCents: v.number(),
+    completedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_kind", ["userId", "kind"])
+    .index("by_user_status", ["userId", "status"]),
+
+  potMovements: defineTable({
+    userId: v.id("users"),
+    potId: v.id("savingsPots"),
+    type: v.union(v.literal("deposit"), v.literal("withdrawal")),
+    amountCents: v.number(),
+    status: v.union(
+      v.literal("suggested"),
+      v.literal("waiting"),
+      v.literal("confirmed"),
+      v.literal("cancelled"),
+    ),
+    source: v.union(
+      v.literal("manual"),
+      v.literal("wish"),
+      v.literal("review"),
+    ),
+    reason: v.optional(v.string()),
+    wishId: v.optional(v.id("wishes")),
+    releaseAt: v.optional(v.number()),
+    confirmedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_pot", ["potId"])
+    .index("by_user_status", ["userId", "status"])
+    .index("by_status_release", ["status", "releaseAt"])
+    .index("by_wish", ["wishId"]),
+
+  investments: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    kind: v.union(
+      v.literal("checking"),
+      v.literal("savings"),
+      v.literal("fixed_income"),
+      v.literal("variable_income"),
+      v.literal("crypto"),
+      v.literal("other"),
+    ),
+    institution: v.optional(v.string()),
+    balanceCents: v.number(),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_kind", ["userId", "kind"]),
+
+  loans: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    lender: v.optional(v.string()),
+    balanceCents: v.number(),
+    monthlyPaymentCents: v.optional(v.number()),
+    remainingInstallments: v.optional(v.number()),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
+  netWorthSnapshots: defineTable({
+    userId: v.id("users"),
+    year: v.number(),
+    month: v.number(),
+    potsCents: v.number(),
+    investmentsCents: v.number(),
+    checkingCents: v.number(),
+    openInvoicesCents: v.number(),
+    futureInstallmentsCents: v.number(),
+    loansCents: v.number(),
+    assetsCents: v.number(),
+    debtsCents: v.number(),
+    netCents: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_month", ["userId", "year", "month"]),
+
+  heroProgress: defineTable({
+    userId: v.id("users"),
+    xp: v.number(),
+    level: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
+  xpEvents: defineTable({
+    userId: v.id("users"),
+    action: v.union(
+      v.literal("wish_registered"),
+      v.literal("wish_held"),
+      v.literal("wish_given_up"),
+      v.literal("transfer_confirmed"),
+      v.literal("balances_updated"),
+      v.literal("review_done"),
+      v.literal("chest_opened"),
+      v.literal("goal_completed"),
+      v.literal("reserve_completed"),
+    ),
+    xp: v.number(),
+    refId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_ref", ["userId", "refId"]),
+
+  weeklyReviews: defineTable({
+    userId: v.id("users"),
+    weekStart: v.string(),
+    status: v.union(v.literal("open"), v.literal("done")),
+    transfersConfirmedAt: v.optional(v.number()),
+    balancesUpdatedAt: v.optional(v.number()),
+    bestiarySeenAt: v.optional(v.number()),
+    chestOpenedAt: v.optional(v.number()),
+    rewardId: v.optional(v.id("rewards")),
+    completedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_week", ["userId", "weekStart"]),
+
+  rewards: defineTable({
+    userId: v.id("users"),
+    kind: v.union(
+      v.literal("item"),
+      v.literal("decoration"),
+      v.literal("chapter"),
+      v.literal("scroll"),
+    ),
+    name: v.string(),
+    description: v.optional(v.string()),
+    seasonId: v.optional(v.id("seasons")),
+    reviewId: v.optional(v.id("weeklyReviews")),
+    maxCents: v.optional(v.number()),
+    usedAt: v.optional(v.number()),
+    wishId: v.optional(v.id("wishes")),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_kind", ["userId", "kind"]),
+
+  seasons: defineTable({
+    userId: v.id("users"),
+    number: v.number(),
+    title: v.string(),
+    boss: v.string(),
+    status: v.union(v.literal("active"), v.literal("finished")),
+    startsAt: v.number(),
+    endsAt: v.number(),
+    chapters: v.array(
+      v.object({
+        title: v.string(),
+        text: v.string(),
+        unlockedAt: v.optional(v.number()),
+      }),
+    ),
+    items: v.array(
+      v.object({
+        name: v.string(),
+        description: v.optional(v.string()),
+      }),
+    ),
+    chronicle: v.array(
+      v.object({
+        at: v.number(),
+        text: v.string(),
+      }),
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_number", ["userId", "number"])
+    .index("by_user_status", ["userId", "status"]),
+
+  patrimonioSettings: defineTable({
+    userId: v.id("users"),
+    funBudgetCents: v.number(),
+    scrollMaxCents: v.number(),
+    reserveMonths: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   conversationContext: defineTable({
     userId: v.id("users"),
     messages: v.array(
