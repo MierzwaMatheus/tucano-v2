@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { FortressSection } from "@/components/patrimonio/FortressSection";
 import { NetWorthSection } from "@/components/patrimonio/NetWorthSection";
 import { HeroSection } from "@/components/patrimonio/HeroSection";
@@ -8,20 +8,54 @@ import { ReviewSection } from "@/components/patrimonio/ReviewSection";
 import { BestiarySection } from "@/components/patrimonio/BestiarySection";
 import { ChronicleSection } from "@/components/patrimonio/ChronicleSection";
 import { PatrimonioSettingsSection } from "@/components/patrimonio/PatrimonioSettingsSection";
+import { AnchorTabs, type AnchorTab } from "@/components/patrimonio/ui/AnchorTabs";
+import { PageHeader } from "@/components/patrimonio/ui/PageHeader";
 
-export function PatrimonioPage(): JSX.Element {
+interface Props {
+  seasonTitle?: string | null;
+}
+
+const TABS: AnchorTab[] = [
+  { id: "visao", label: "Visão" },
+  { id: "espera", label: "Sala de espera" },
+  { id: "domingo", label: "Domingo" },
+  { id: "cronicas", label: "Crônicas" },
+];
+
+function Group({ id, children }: { id: string; children: ReactNode }): JSX.Element {
   return (
-    <div className="p-4 pb-24 max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold text-text-primary mb-6">Patrimônio</h1>
-      <FortressSection />
-      <NetWorthSection />
-      <HeroSection />
-      <WaitRoomSection />
-      <PotsSection />
-      <ReviewSection />
-      <BestiarySection />
-      <ChronicleSection />
-      <PatrimonioSettingsSection />
+    <div id={id} className="flex scroll-mt-28 flex-col gap-4">
+      {children}
+    </div>
+  );
+}
+
+export function PatrimonioPage({ seasonTitle = null }: Props): JSX.Element {
+  return (
+    <div className="min-h-full bg-blueprint-grid bg-grid bg-fixed">
+      <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pb-24">
+        <PageHeader title="Patrimônio" context={seasonTitle} />
+        <AnchorTabs tabs={TABS} label="Seções do Patrimônio" />
+        <Group id="visao">
+          <FortressSection />
+          <NetWorthSection />
+          <HeroSection />
+        </Group>
+        <Group id="espera">
+          <WaitRoomSection />
+          <div id="potes" className="scroll-mt-28">
+            <PotsSection />
+          </div>
+        </Group>
+        <Group id="domingo">
+          <ReviewSection />
+          <BestiarySection />
+        </Group>
+        <Group id="cronicas">
+          <ChronicleSection />
+          <PatrimonioSettingsSection />
+        </Group>
+      </div>
     </div>
   );
 }
