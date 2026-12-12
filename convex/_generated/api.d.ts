@@ -25,6 +25,8 @@ import type * as lib_ownership from "../lib/ownership.js";
 import type * as lib_pix from "../lib/pix.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpTools from "../mcpTools.js";
+import type * as patrimonio_netWorth from "../patrimonio/netWorth.js";
+import type * as patrimonio_pots from "../patrimonio/pots.js";
 import type * as productCatalog from "../productCatalog.js";
 import type * as router from "../router.js";
 import type * as shoppingItems from "../shoppingItems.js";
@@ -61,6 +63,8 @@ declare const fullApi: ApiFromModules<{
   "lib/pix": typeof lib_pix;
   mcp: typeof mcp;
   mcpTools: typeof mcpTools;
+  "patrimonio/netWorth": typeof patrimonio_netWorth;
+  "patrimonio/pots": typeof patrimonio_pots;
   productCatalog: typeof productCatalog;
   router: typeof router;
   shoppingItems: typeof shoppingItems;
