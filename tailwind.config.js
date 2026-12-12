@@ -8,6 +8,10 @@ module.exports = {
       fontFamily: {
         sans: ["Inter var", ...fontFamily.sans],
       },
+      fontSize: {
+        eyebrow: ["11px", { lineHeight: "16px", letterSpacing: "0.08em" }],
+        annotation: ["8px", { lineHeight: "10px", letterSpacing: "0.075em" }],
+      },
       borderRadius: {
         card: "16px",
         button: "12px",
