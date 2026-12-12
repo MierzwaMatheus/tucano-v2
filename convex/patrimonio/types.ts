@@ -158,6 +158,8 @@ export interface RewardView {
 
 export interface BestiaryEntry {
   trigger: WishTrigger;
+  creature: string;
+  commonHour: number | null;
   total: number;
   heldCount: number;
   givenUpCount: number;
@@ -168,8 +170,14 @@ export interface BestiaryEntry {
 
 export interface BestiaryView {
   weekStart: string;
+  scope: "season" | "all";
   entries: BestiaryEntry[];
   weekEntries: BestiaryEntry[];
+  villain: {
+    trigger: WishTrigger;
+    creature: string;
+    total: number;
+  } | null;
 }
 
 export interface SeasonView {
