@@ -31,4 +31,11 @@ crons.monthly(
   {},
 );
 
+crons.daily(
+  "patrimonio finish expired seasons",
+  { hourUTC: 3, minuteUTC: 15 },
+  internal.patrimonio.seasons.finishExpiredSeasons,
+  {},
+);
+
 export default crons;

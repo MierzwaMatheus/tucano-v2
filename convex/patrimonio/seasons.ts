@@ -311,8 +311,9 @@ export const getChronicleInternal = internalQuery({
 });
 
 export const finishExpiredSeasons = internalMutation({
-  args: { nowMs: v.number() },
-  handler: async (ctx, { nowMs }): Promise<{ finished: number }> => {
+  args: { nowMs: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ finished: number }> => {
+    const nowMs = args.nowMs ?? Date.now();
     let finished = 0;
     for await (const user of ctx.db.query("users")) {
       const active = await ctx.db
