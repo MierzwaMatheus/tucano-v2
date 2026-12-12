@@ -36,3 +36,29 @@ export const POT_STATUS_LABEL = {
   completed: "Concluída",
   archived: "Arquivada",
 } as const;
+
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+export function monthLabel(month: number): string {
+  return MONTHS[month - 1] ?? "";
+}
+
+export function centsToInput(cents: number): string {
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+export function signedBRL(cents: number): string {
+  const text = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
+    Math.abs(cents) / 100,
+  );
+  return `${cents >= 0 ? "+" : "-"}${text}`;
+}
+
+export const INVESTMENT_KIND_LABEL = {
+  checking: "Conta corrente",
+  savings: "Poupança",
+  fixed_income: "Renda fixa",
+  variable_income: "Renda variável",
+  crypto: "Cripto",
+  other: "Outro",
+} as const;
