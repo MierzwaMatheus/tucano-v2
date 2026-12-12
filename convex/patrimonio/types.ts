@@ -144,6 +144,24 @@ export interface WeeklyReviewView {
   };
   pendingTransfers: PotMovementView[];
   reward: RewardView | null;
+  pendingChests: {
+    reviewId: Id<"weeklyReviews">;
+    weekStart: string;
+  }[];
+}
+
+export type ReviewStep = "transfers" | "balances" | "bestiary";
+
+export interface ChestResult {
+  reward: RewardView;
+  reviewDone: boolean;
+  xpAwarded: number;
+}
+
+export interface RewardsView {
+  inventory: RewardView[];
+  scrolls: RewardView[];
+  funBudgetLeftCents: number;
 }
 
 export interface RewardView {
