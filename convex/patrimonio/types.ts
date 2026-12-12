@@ -119,6 +119,7 @@ export interface FortressView {
     potId: Id<"savingsPots"> | null;
     balanceCents: number;
     targetCents: number;
+    reserveMonths: number;
   };
   goals: (FortressPartView & {
     potId: Id<"savingsPots">;

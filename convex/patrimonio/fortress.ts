@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalQuery, query, type DatabaseReader } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireUserId } from "../lib/ownership";
-import { fortressState } from "../lib/patrimonio";
+import { DEFAULT_RESERVE_MONTHS, fortressState } from "../lib/patrimonio";
 import type { FortressView } from "./types";
 
 const POT_LIMIT = 50;
@@ -54,6 +54,11 @@ export async function getFortressForUser(
     .withIndex("by_user_kind", (q) => q.eq("userId", userId).eq("kind", "decoration"))
     .take(DECORATION_LIMIT);
 
+  const settings = await db
+    .query("patrimonioSettings")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .unique();
+
   const state = fortressState({
     reserveBalance: reserve?.balanceCents ?? 0,
     reserveTarget: reserve?.targetCents ?? 0,
@@ -71,6 +76,7 @@ export async function getFortressForUser(
       potId: reserve?._id ?? null,
       balanceCents: reserve?.balanceCents ?? 0,
       targetCents: reserve?.targetCents ?? 0,
+      reserveMonths: settings?.reserveMonths ?? DEFAULT_RESERVE_MONTHS,
       builtPct: state.reserve.builtPct,
       currentPct: state.reserve.currentPct,
     },

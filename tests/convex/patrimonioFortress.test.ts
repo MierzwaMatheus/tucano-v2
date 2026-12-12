@@ -41,11 +41,21 @@ describe("getFortress", () => {
     const as = await asGateKeyUser(t, userId);
     const view = await as.query(api.patrimonio.fortress.getFortress, {});
     expect(view).toEqual({
-      reserve: { potId: null, balanceCents: 0, targetCents: 0, builtPct: 0, currentPct: 0 },
+      reserve: { potId: null, balanceCents: 0, targetCents: 0, reserveMonths: 6, builtPct: 0, currentPct: 0 },
       goals: [],
       vaultCents: 0,
       decorations: [],
     });
+  });
+
+  test("meses da reserva vêm dos ajustes", async () => {
+    const { t, userId } = await setup();
+    await t.run((c) =>
+      c.db.insert("patrimonioSettings", { userId, funBudgetCents: 0, scrollMaxCents: 0, reserveMonths: 4, updatedAt: 1 }),
+    );
+    const as = await asGateKeyUser(t, userId);
+    const view = await as.query(api.patrimonio.fortress.getFortress, {});
+    expect(view.reserve.reserveMonths).toBe(4);
   });
 
   test("construído vem do máximo alcançado e o atual do saldo", async () => {
@@ -57,6 +67,7 @@ describe("getFortress", () => {
       potId: reserveId,
       balanceCents: 342000,
       targetCents: 900000,
+      reserveMonths: 6,
       builtPct: 60,
       currentPct: 38,
     });
