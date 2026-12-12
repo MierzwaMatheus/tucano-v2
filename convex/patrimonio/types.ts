@@ -107,6 +107,7 @@ export interface HeroView {
     xp: number;
     createdAt: number;
   }[];
+  seasonEncountersWon: number;
 }
 
 export interface FortressPartView {
