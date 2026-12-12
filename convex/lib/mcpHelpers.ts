@@ -1,7 +1,7 @@
 import { ConvexError, v, Infer } from "convex/values";
 import { Doc } from "../_generated/dataModel";
 
-const TIME_ZONE = "America/Sao_Paulo";
+export const TIME_ZONE = "America/Sao_Paulo";
 const NOON_IN_SAO_PAULO_UTC_HOUR = 15;
 
 export interface Period {
