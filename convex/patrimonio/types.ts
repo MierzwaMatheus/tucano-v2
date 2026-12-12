@@ -128,6 +128,7 @@ export interface FortressView {
     targetCents: number;
   })[];
   vaultCents: number;
+  decorations: string[];
 }
 
 export interface WeeklyReviewView {
