@@ -9,6 +9,7 @@ import { wishTools } from "./mcpPatrimonio/wishes";
 import { potTools } from "./mcpPatrimonio/pots";
 import { gameTools } from "./mcpPatrimonio/game";
 import { reviewTools } from "./mcpPatrimonio/review";
+import { fortressTools } from "./mcpPatrimonio/fortress";
 
 const month = v.optional(v.string());
 const entryType = v.union(v.literal("despesa"), v.literal("receita"));
@@ -541,6 +542,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     ...potTools,
     ...gameTools,
     ...reviewTools,
+    ...fortressTools,
   },
 });
 

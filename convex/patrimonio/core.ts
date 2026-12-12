@@ -55,11 +55,29 @@ export async function confirmPotMovement(
   const balanceCents = pot.balanceCents + delta;
   if (balanceCents < 0) throw new Error("O pote não tem saldo para essa retirada.");
 
+  const reachedTarget =
+    movement.type === "deposit" && pot.targetCents > 0 && balanceCents >= pot.targetCents;
+  const completesGoal = reachedTarget && pot.kind === "goal" && pot.status === "active";
   await ctx.db.patch(pot._id, {
     balanceCents,
     builtMaxCents: Math.max(pot.builtMaxCents, balanceCents),
     updatedAt: nowMs,
+    ...(completesGoal ? { status: "completed" as const, completedAt: nowMs } : {}),
   });
   await ctx.db.patch(movementId, { status: "confirmed", confirmedAt: nowMs });
-  return { potId: pot._id, balanceCents, type: movement.type, amountCents: movement.amountCents };
+  if (reachedTarget) {
+    await awardXp(
+      ctx,
+      userId,
+      pot.kind === "goal" ? "goal_completed" : "reserve_completed",
+      `${pot.kind === "goal" ? "goal" : "reserve"}:${pot._id}`,
+    );
+  }
+  return {
+    potId: pot._id,
+    balanceCents,
+    type: movement.type,
+    amountCents: movement.amountCents,
+    completed: reachedTarget,
+  };
 }

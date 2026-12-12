@@ -87,3 +87,38 @@ describe("confirmPotMovement", () => {
     await expect(t.run((c) => confirmPotMovement(c, other, m2, 5))).rejects.toThrow();
   });
 });
+
+describe("confirmPotMovement - conclusão", () => {
+  test("meta que atinge o alvo é concluída e dá xp uma vez", async () => {
+    const { t, userId } = await setup();
+    const goal = await t.run((c) =>
+      c.db.insert("savingsPots", {
+        userId, name: "PC novo", kind: "goal", status: "active",
+        targetCents: 1000, balanceCents: 800, builtMaxCents: 800, createdAt: 1, updatedAt: 1,
+      }),
+    );
+    const m = await movement(t, userId, goal, "deposit", 300);
+    const r = await t.run((c) => confirmPotMovement(c, userId, m, 9));
+    expect(r.completed).toBe(true);
+    const p = await t.run((c) => c.db.get(goal));
+    expect(p).toMatchObject({ status: "completed", completedAt: 9 });
+    const events = await t.run((c) => c.db.query("xpEvents").collect());
+    expect(events.map((e) => e.action)).toEqual(["goal_completed"]);
+  });
+
+  test("reserva que atinge o alvo pela primeira vez dá xp de reserva completa", async () => {
+    const { t, userId } = await setup();
+    const potId = await pot(t, userId, 99000, 99000);
+    const m = await movement(t, userId, potId, "deposit", 1000);
+    const r = await t.run((c) => confirmPotMovement(c, userId, m, 9));
+    expect(r.completed).toBe(true);
+    const p = await t.run((c) => c.db.get(potId));
+    expect(p.status).toBe("active");
+    const m2 = await movement(t, userId, potId, "withdrawal", 5000, "waiting");
+    await t.run((c) => confirmPotMovement(c, userId, m2, 10));
+    const m3 = await movement(t, userId, potId, "deposit", 5000);
+    await t.run((c) => confirmPotMovement(c, userId, m3, 11));
+    const events = await t.run((c) => c.db.query("xpEvents").collect());
+    expect(events.map((e) => e.action)).toEqual(["reserve_completed"]);
+  });
+});
