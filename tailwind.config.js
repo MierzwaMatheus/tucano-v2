@@ -8,6 +8,10 @@ module.exports = {
       fontFamily: {
         sans: ["Inter var", ...fontFamily.sans],
       },
+      fontSize: {
+        eyebrow: ["11px", { lineHeight: "16px", letterSpacing: "0.08em" }],
+        annotation: ["8px", { lineHeight: "10px", letterSpacing: "0.075em" }],
+      },
       borderRadius: {
         card: "16px",
         button: "12px",
@@ -33,6 +37,13 @@ module.exports = {
           DEFAULT: "#2BD97F",
           hover: "#25C46F",
           subtle: "rgba(43,217,127,0.12)",
+          fill: "rgba(43,217,127,0.10)",
+          faint: "rgba(43,217,127,0.04)",
+          vault: "rgba(43,217,127,0.35)",
+        },
+        blueprint: {
+          line: "#A1A6AD",
+          planned: "#6B7078",
         },
         status: {
           success: "#2BD97F",
@@ -43,6 +54,25 @@ module.exports = {
           DEFAULT: "rgba(255,255,255,0.08)",
           subtle: "rgba(255,255,255,0.04)",
         },
+      },
+      backgroundImage: {
+        "blueprint-grid":
+          "linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)",
+      },
+      aspectRatio: {
+        plan: "342 / 240",
+      },
+      backgroundSize: {
+        grid: "24px 24px",
+      },
+      keyframes: {
+        "light-up": {
+          "0%": { opacity: "0.15" },
+          "100%": { opacity: "1" },
+        },
+      },
+      animation: {
+        "light-up": "light-up 700ms ease-out both",
       },
       spacing: {
         "form-field": "16px",

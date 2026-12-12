@@ -34,6 +34,7 @@ import type * as mcpPatrimonio_review from "../mcpPatrimonio/review.js";
 import type * as mcpPatrimonio_wishes from "../mcpPatrimonio/wishes.js";
 import type * as mcpTools from "../mcpTools.js";
 import type * as patrimonio_core from "../patrimonio/core.js";
+import type * as patrimonio_fortress from "../patrimonio/fortress.js";
 import type * as patrimonio_netWorth from "../patrimonio/netWorth.js";
 import type * as patrimonio_pots from "../patrimonio/pots.js";
 import type * as patrimonio_telegram from "../patrimonio/telegram.js";
@@ -84,6 +85,7 @@ declare const fullApi: ApiFromModules<{
   "mcpPatrimonio/wishes": typeof mcpPatrimonio_wishes;
   mcpTools: typeof mcpTools;
   "patrimonio/core": typeof patrimonio_core;
+  "patrimonio/fortress": typeof patrimonio_fortress;
   "patrimonio/netWorth": typeof patrimonio_netWorth;
   "patrimonio/pots": typeof patrimonio_pots;
   "patrimonio/telegram": typeof patrimonio_telegram;
