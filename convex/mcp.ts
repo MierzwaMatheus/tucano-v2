@@ -5,6 +5,10 @@ import { currentUserId } from "./lib/currentUser";
 import { READ, WRITE, destructive, readOnly, tool, write } from "./lib/mcpTool";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { wishTools } from "./mcpPatrimonio/wishes";
+import { potTools } from "./mcpPatrimonio/pots";
+import { gameTools } from "./mcpPatrimonio/game";
+import { reviewTools } from "./mcpPatrimonio/review";
 
 const month = v.optional(v.string());
 const entryType = v.union(v.literal("despesa"), v.literal("receita"));
@@ -525,6 +529,10 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
           ...args,
         }),
     }),
+    ...wishTools,
+    ...potTools,
+    ...gameTools,
+    ...reviewTools,
   },
 });
 
