@@ -1,4 +1,4 @@
-import { v, type Infer } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import {
   internalMutation,
   internalQuery,
@@ -9,7 +9,7 @@ import {
 } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireUserId } from "../lib/ownership";
-import { parseDate } from "../lib/mcpHelpers";
+import { TIME_ZONE, asToolError, parseDate, pickOne, toCents, toReais } from "../lib/mcpHelpers";
 import {
   minTransferCents,
   nextPotInQueue,
@@ -163,8 +163,10 @@ export async function addWishForUser(
   nowMs = Date.now(),
 ): Promise<WishView> {
   const name = input.name.trim();
-  if (!name) throw new Error("Diga o nome da vontade.");
-  if (!Number.isInteger(input.amountCents)) throw new Error("Valor inválido.");
+  if (!name) throw new ConvexError("Diga o nome da vontade.");
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
+    throw new ConvexError("O valor precisa ser maior que zero.");
+  }
   const { tier } = waitTierFor(input.amountCents);
   const note = input.triggerNote?.trim();
   const id = await ctx.db.insert("wishes", {
@@ -180,7 +182,7 @@ export async function addWishForUser(
   });
   await awardXp(ctx, userId, "wish_registered", `wish:${id}:registered`);
   const wish = await ctx.db.get(id);
-  if (!wish) throw new Error("Vontade não encontrada.");
+  if (!wish) throw new ConvexError("Vontade não encontrada.");
   return wishView(wish, nowMs);
 }
 
@@ -212,7 +214,7 @@ export async function listWishesForUser(ctx: QueryCtx, userId: Id<"users">, nowM
 
 async function ownedWish(ctx: QueryCtx, userId: Id<"users">, wishId: Id<"wishes">) {
   const wish = await ctx.db.get(wishId);
-  if (!wish || wish.userId !== userId) throw new Error("Vontade não encontrada.");
+  if (!wish || wish.userId !== userId) throw new ConvexError("Vontade não encontrada.");
   return wish;
 }
 
@@ -247,18 +249,18 @@ async function pickScroll(
   if (scrollRewardId) {
     const reward = await ctx.db.get(scrollRewardId);
     if (!reward || reward.userId !== userId || reward.kind !== "scroll") {
-      throw new Error("Pergaminho não encontrado.");
+      throw new ConvexError("Pergaminho não encontrado.");
     }
-    if (reward.usedAt !== undefined) throw new Error("Esse pergaminho já foi usado.");
+    if (reward.usedAt !== undefined) throw new ConvexError("Esse pergaminho já foi usado.");
     if ((reward.maxCents ?? 0) < wish.amountCents) {
-      throw new Error("Esse pergaminho não cobre o valor dessa vontade.");
+      throw new ConvexError("Esse pergaminho não cobre o valor dessa vontade.");
     }
     return reward;
   }
   const fitting = (await unusedScrolls(ctx, userId))
     .filter((r) => (r.maxCents ?? 0) >= wish.amountCents)
     .sort((a, b) => (a.maxCents ?? 0) - (b.maxCents ?? 0));
-  if (!fitting[0]) throw new Error("Nenhum pergaminho cobre o valor dessa vontade.");
+  if (!fitting[0]) throw new ConvexError("Nenhum pergaminho cobre o valor dessa vontade.");
   return fitting[0];
 }
 
@@ -271,7 +273,7 @@ export async function decideWishCore(
   nowMs = Date.now(),
 ): Promise<DecisionResult> {
   const wish = await ownedWish(ctx, userId, wishId);
-  if (!isOpen(wish)) throw new Error("Essa vontade já foi resolvida.");
+  if (!isOpen(wish)) throw new ConvexError("Essa vontade já foi resolvida.");
 
   if (decision === "scroll") {
     const reward = await pickScroll(ctx, userId, wish, scrollRewardId);
@@ -292,7 +294,7 @@ export async function decideWishCore(
   }
 
   if (!isDue(wish, nowMs)) {
-    throw new Error("Essa vontade ainda está na sala de espera.");
+    throw new ConvexError("Essa vontade ainda está na sala de espera.");
   }
 
   if (decision === "buy") {
@@ -345,8 +347,8 @@ async function suggestedMovement(
   movementId: Id<"potMovements">,
 ) {
   const movement = await ctx.db.get(movementId);
-  if (!movement || movement.userId !== userId) throw new Error("Transferência não encontrada.");
-  if (movement.status !== "suggested") throw new Error("Essa transferência já foi resolvida.");
+  if (!movement || movement.userId !== userId) throw new ConvexError("Transferência não encontrada.");
+  if (movement.status !== "suggested") throw new ConvexError("Essa transferência já foi resolvida.");
   return movement;
 }
 
@@ -367,9 +369,9 @@ export async function confirmTransferCore(
   const check = validateTransfer(amountCents, await suggestedCentsOf(ctx, movement));
   if (!check.valid) {
     if (check.reason === "below_minimum") {
-      throw new Error(`O mínimo para essa transferência é ${(check.minCents / 100).toFixed(2).replace(".", ",")} reais.`);
+      throw new ConvexError(`O mínimo para essa transferência é ${(check.minCents / 100).toFixed(2).replace(".", ",")} reais.`);
     }
-    throw new Error("Valor inválido.");
+    throw new ConvexError("Valor inválido.");
   }
   await ctx.db.patch(movementId, { amountCents });
   const applied = await confirmPotMovement(ctx, userId, movementId, nowMs);
@@ -397,8 +399,8 @@ export async function redirectTransferCore(
 ) {
   await suggestedMovement(ctx, userId, movementId);
   const pot = await ctx.db.get(potId);
-  if (!pot || pot.userId !== userId) throw new Error("Pote não encontrado.");
-  if (!canReceive(pot)) throw new Error("Esse pote não recebe mais depósitos.");
+  if (!pot || pot.userId !== userId) throw new ConvexError("Pote não encontrado.");
+  if (!canReceive(pot)) throw new ConvexError("Esse pote não recebe mais depósitos.");
   await ctx.db.patch(movementId, { potId });
   return { movementId, potId, potName: pot.name };
 }
@@ -531,4 +533,170 @@ export const confirmTransferForUser = internalMutation({
 export const listDueWishesForUser = internalQuery({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => (await listWishesForUser(ctx, userId)).due,
+});
+
+function formatLocal(ms: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
+}
+
+function wishForAgent(w: WishView) {
+  return {
+    id: w.id,
+    name: w.name,
+    amount: toReais(w.amountCents),
+    trigger: w.trigger,
+    ...(w.triggerNote ? { note: w.triggerNote } : {}),
+    status: w.status,
+    releaseAt: formatLocal(w.releaseAt),
+    remainingHours: Math.ceil(w.remainingMs / 3600000),
+    suggestedTransfer: toReais(w.suggestedTransferCents),
+    minTransfer: toReais(w.minTransferCents),
+    ...(w.transferredCents !== null ? { transferred: toReais(w.transferredCents) } : {}),
+  };
+}
+
+const userIdArg = v.id("users");
+
+export const mcpAddWish = internalMutation({
+  args: {
+    userId: userIdArg,
+    name: v.string(),
+    amount: v.number(),
+    trigger: vTrigger,
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) =>
+    asToolError(async () => {
+      const amountCents = toCents(args.amount);
+      const wish = await addWishForUser(ctx, args.userId, {
+        name: args.name,
+        amountCents,
+        trigger: args.trigger,
+        triggerNote: args.note,
+      });
+      return {
+        ...wishForAgent(wish),
+        waitHours: waitTierFor(amountCents).hours,
+        message: `${wish.name} entrou na sala de espera até ${formatLocal(wish.releaseAt)}.`,
+      };
+    }),
+});
+
+export const mcpListWishes = internalQuery({
+  args: { userId: userIdArg },
+  handler: async (ctx, { userId }) => {
+    const r = await listWishesForUser(ctx, userId);
+    return {
+      waiting: r.waiting.map(wishForAgent),
+      due: r.due.map(wishForAgent),
+      resolved: r.resolved.map(wishForAgent),
+      scrolls: r.scrolls.map((s) => ({
+        id: s.id,
+        name: s.name,
+        max: s.maxCents === null ? null : toReais(s.maxCents),
+      })),
+    };
+  },
+});
+
+export const mcpDecideWish = internalMutation({
+  args: {
+    userId: userIdArg,
+    wish: v.string(),
+    decision: vDecision,
+    scroll: v.optional(v.string()),
+  },
+  handler: async (ctx, args) =>
+    asToolError(async () => {
+      const open = (await userWishes(ctx, args.userId)).filter(isOpen);
+      const wish = pickOne(open, args.wish, "Vontade", (w) => w.name);
+      const scroll = args.scroll
+        ? pickOne(await unusedScrolls(ctx, args.userId), args.scroll, "Pergaminho", (r) => r.name)
+        : null;
+      const r = await decideWishCore(ctx, args.userId, wish._id, args.decision, scroll?._id);
+      return {
+        wish: r.wishName,
+        status: r.status,
+        message: r.message,
+        ...(r.warning ? { warning: r.warning } : {}),
+        ...(r.movementId
+          ? {
+              transfer: {
+                id: r.movementId,
+                suggested: toReais(r.suggestedCents ?? 0),
+                minimum: toReais(r.minCents ?? 0),
+                pot: r.potName,
+              },
+            }
+          : {}),
+      };
+    }),
+});
+
+async function resolveTransfer(ctx: QueryCtx, userId: Id<"users">, ref: string) {
+  const { transfers } = await listPendingTransfersForUser(ctx, userId);
+  return pickOne(
+    transfers.map((t) => ({ ...t, _id: t.id as string })),
+    ref,
+    "Transferência",
+    (t) => t.wishName ?? t.potName,
+  );
+}
+
+export const mcpConfirmTransfer = internalMutation({
+  args: { userId: userIdArg, transfer: v.string(), amount: v.optional(v.number()) },
+  handler: async (ctx, args) =>
+    asToolError(async () => {
+      const pending = await resolveTransfer(ctx, args.userId, args.transfer);
+      const amountCents =
+        args.amount === undefined ? pending.suggestedCents : toCents(args.amount);
+      const r = await confirmTransferCore(ctx, args.userId, pending.id, amountCents);
+      return {
+        id: r.movementId,
+        amount: toReais(r.amountCents),
+        pot: r.potName,
+        potBalance: toReais(r.balanceCents),
+        goalCompleted: r.goalCompleted,
+        xp: r.xpAwarded,
+      };
+    }),
+});
+
+export const mcpRedirectTransfer = internalMutation({
+  args: { userId: userIdArg, transfer: v.string(), pot: v.string() },
+  handler: async (ctx, args) =>
+    asToolError(async () => {
+      const pending = await resolveTransfer(ctx, args.userId, args.transfer);
+      const pots = (await userPots(ctx, args.userId)).filter(canReceive);
+      const pot = pickOne(pots, args.pot, "Pote", (p) => p.name);
+      const r = await redirectTransferCore(ctx, args.userId, pending.id, pot._id);
+      return { id: r.movementId, pot: r.potName };
+    }),
+});
+
+export const mcpListPendingTransfers = internalQuery({
+  args: { userId: userIdArg },
+  handler: async (ctx, { userId }) => {
+    const r = await listPendingTransfersForUser(ctx, userId);
+    return {
+      transfers: r.transfers.map((t) => ({
+        id: t.id,
+        wish: t.wishName,
+        pot: t.potName,
+        suggested: toReais(t.suggestedCents),
+        minimum: toReais(t.minCents),
+      })),
+      pots: r.pots.map((p) => ({ id: p.id, name: p.name, kind: p.kind, next: p.isNextInQueue })),
+    };
+  },
 });
