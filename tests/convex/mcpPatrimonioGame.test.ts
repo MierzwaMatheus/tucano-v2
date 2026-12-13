@@ -81,6 +81,8 @@ describe("MCP do jogo do Patrimônio", () => {
     const u = await call("update_patrimonio_settings", { funBudget: 400, scrollMax: 150.5, reserveMonths: 8 });
     expect(u.isError).toBe(false);
     expect(u.data).toMatchObject({ funBudgetCents: 40000, scrollMaxCents: 15050, reserveMonths: 8 });
+    const e = await call("update_patrimonio_settings", { essentialMonthly: 1920, reserveMonths: 6 });
+    expect(e.data).toMatchObject({ essentialMonthlyCents: 192000, reserveBasis: "essential", reserveTargetCents: 1152000 });
     const bad = await call("update_patrimonio_settings", { reserveMonths: 99 });
     expect(bad.isError).toBe(true);
     expect(bad.text).toMatch(/meses/);

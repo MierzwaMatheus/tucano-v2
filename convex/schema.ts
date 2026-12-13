@@ -405,6 +405,7 @@ const applicationTables = {
     funBudgetCents: v.number(),
     scrollMaxCents: v.number(),
     reserveMonths: v.number(),
+    essentialMonthlyCents: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 

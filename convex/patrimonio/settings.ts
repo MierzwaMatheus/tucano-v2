@@ -12,6 +12,7 @@ import { asToolError } from "../lib/mcpHelpers";
 import { requireUserId } from "../lib/ownership";
 import { DEFAULT_RESERVE_MONTHS, reserveTargetCents } from "../lib/patrimonio";
 import { localParts } from "./gameClock";
+import { ensureReserveForUser } from "./pots";
 import type { PatrimonioSettingsView } from "./types";
 
 const AVG_MONTHS = 3;
@@ -21,6 +22,7 @@ export interface PatrimonioSettings {
   funBudgetCents: number;
   scrollMaxCents: number;
   reserveMonths: number;
+  essentialMonthlyCents: number;
 }
 
 export async function getSettingsFor(
@@ -35,6 +37,7 @@ export async function getSettingsFor(
     funBudgetCents: row?.funBudgetCents ?? 0,
     scrollMaxCents: row?.scrollMaxCents ?? 0,
     reserveMonths: row?.reserveMonths ?? DEFAULT_RESERVE_MONTHS,
+    essentialMonthlyCents: row?.essentialMonthlyCents ?? 0,
   };
 }
 
@@ -78,10 +81,15 @@ export async function settingsViewFor(
 ): Promise<PatrimonioSettingsView> {
   const settings = await getSettingsFor(db, userId);
   const avgMonthlySpendCents = await avgMonthlySpendCentsFor(db, userId, nowMs);
+  const useEssential = settings.essentialMonthlyCents > 0;
   return {
     ...settings,
     avgMonthlySpendCents,
-    reserveTargetCents: reserveTargetCents(avgMonthlySpendCents, settings.reserveMonths),
+    reserveBasis: useEssential ? "essential" : "average",
+    reserveTargetCents: reserveTargetCents(
+      useEssential ? settings.essentialMonthlyCents : avgMonthlySpendCents,
+      settings.reserveMonths,
+    ),
   };
 }
 
@@ -89,6 +97,7 @@ const settingsPatch = {
   funBudgetCents: v.optional(v.number()),
   scrollMaxCents: v.optional(v.number()),
   reserveMonths: v.optional(v.number()),
+  essentialMonthlyCents: v.optional(v.number()),
 };
 
 export async function updateSettingsFor(
@@ -115,12 +124,16 @@ export async function updateSettingsFor(
   ) {
     throw new Error(`Os meses da reserva vão de 1 a ${MAX_RESERVE_MONTHS}.`);
   }
+  if (!Number.isInteger(next.essentialMonthlyCents) || next.essentialMonthlyCents < 0) {
+    throw new Error("O custo básico do mês precisa ser um valor de zero para cima.");
+  }
   const row = await ctx.db
     .query("patrimonioSettings")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .unique();
   if (row) await ctx.db.patch(row._id, { ...next, updatedAt: nowMs });
   else await ctx.db.insert("patrimonioSettings", { userId, ...next, updatedAt: nowMs });
+  await ensureReserveForUser(ctx, userId, nowMs);
   return await settingsViewFor(ctx.db, userId, nowMs);
 }
 

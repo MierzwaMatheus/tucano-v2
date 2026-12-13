@@ -40,8 +40,8 @@ describe("configurações do Patrimônio", () => {
     const { as } = await setup();
     const s = await as.query(api.patrimonio.settings.getSettings, {});
     expect(s).toEqual({
-      funBudgetCents: 0, scrollMaxCents: 0, reserveMonths: 6,
-      avgMonthlySpendCents: 0, reserveTargetCents: 0,
+      funBudgetCents: 0, scrollMaxCents: 0, reserveMonths: 6, essentialMonthlyCents: 0,
+      avgMonthlySpendCents: 0, reserveBasis: "average", reserveTargetCents: 0,
     });
   });
 
@@ -73,5 +73,27 @@ describe("configurações do Patrimônio", () => {
     await expect(as.mutation(api.patrimonio.settings.updateSettings, { reserveMonths: 0 })).rejects.toThrow(/meses/);
     await expect(as.mutation(api.patrimonio.settings.updateSettings, { funBudgetCents: -1 })).rejects.toThrow(/verba/i);
     await expect(as.mutation(api.patrimonio.settings.updateSettings, { scrollMaxCents: 50000 })).rejects.toThrow(/pergaminho/i);
+  });
+});
+
+describe("custo básico do mês", () => {
+  test("com custo básico, a reserva usa ele e não o gasto médio", async () => {
+    const { t, userId, as } = await setup();
+    const now = Date.now();
+    const p = localParts(now);
+    const d = new Date(Date.UTC(p.year, p.month - 2, 1));
+    await t.run((c) => c.db.insert("transactions", expense(userId, 900000, d.getUTCFullYear(), d.getUTCMonth() + 1)));
+    const s = await as.mutation(api.patrimonio.settings.updateSettings, { essentialMonthlyCents: 192000 });
+    expect(s).toMatchObject({ essentialMonthlyCents: 192000, reserveBasis: "essential", reserveTargetCents: 1152000 });
+    const pots = await as.query(api.patrimonio.pots.list, {});
+    expect(pots.find((x) => x.kind === "emergency").targetCents).toBe(1152000);
+  });
+
+  test("zero volta ao gasto médio e valor negativo é recusado", async () => {
+    const { as } = await setup();
+    await as.mutation(api.patrimonio.settings.updateSettings, { essentialMonthlyCents: 100000 });
+    const s = await as.mutation(api.patrimonio.settings.updateSettings, { essentialMonthlyCents: 0 });
+    expect(s.reserveBasis).toBe("average");
+    await expect(as.mutation(api.patrimonio.settings.updateSettings, { essentialMonthlyCents: -1 })).rejects.toThrow();
   });
 });

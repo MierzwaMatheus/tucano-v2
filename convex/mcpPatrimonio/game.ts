@@ -76,7 +76,7 @@ export const gameTools: McpToolSet = {
   get_patrimonio_settings: tool({
     title: "Ajustes do Patrimônio",
     description:
-      "Verba de diversão do mês, teto do pergaminho de compra livre, meses da reserva de emergência, gasto médio mensal (últimos 3 meses fechados) e o alvo da reserva. Valores em CENTAVOS.",
+      "Verba de diversão do mês, teto do pergaminho de compra livre, meses da reserva de emergência, custo básico do mês, gasto médio mensal (últimos 3 meses fechados), a base usada no alvo (reserveBasis: essential = custo básico, average = gasto médio) e o alvo da reserva. Valores em CENTAVOS.",
     annotations: readOnly,
     scope: READ,
     handler: async (ctx, _args, user) =>
@@ -85,11 +85,12 @@ export const gameTools: McpToolSet = {
   update_patrimonio_settings: tool({
     title: "Mudar ajustes do Patrimônio",
     description:
-      "Muda só o que vier. funBudget: verba de diversão do mês, em reais (de onde saem os pergaminhos; 0 desliga os pergaminhos). scrollMax: teto de cada pergaminho, em reais (0 desliga; não pode passar da verba). reserveMonths: meses de gasto que a reserva de emergência cobre (1 a 24; padrão 6). Não invente valores: pergunte ao usuário.",
+      "Muda só o que vier. funBudget: verba de diversão do mês, em reais (de onde saem os pergaminhos; 0 desliga os pergaminhos). scrollMax: teto de cada pergaminho, em reais (0 desliga; não pode passar da verba). reserveMonths: meses que a reserva de emergência cobre (1 a 24; padrão 6). essentialMonthly: custo básico do mês em reais (aluguel, contas, compras e uma folga); com ele, a reserva = custo básico × meses; 0 volta ao gasto médio dos últimos 3 meses. Não invente valores: pergunte ao usuário.",
     args: {
       funBudget: v.optional(v.number()),
       scrollMax: v.optional(v.number()),
       reserveMonths: v.optional(v.number()),
+      essentialMonthly: v.optional(v.number()),
     },
     annotations: write,
     scope: WRITE,
@@ -103,6 +104,9 @@ export const gameTools: McpToolSet = {
           ? { scrollMaxCents: toCents(args.scrollMax, "Teto do pergaminho") }
           : {}),
         ...(args.reserveMonths !== undefined ? { reserveMonths: args.reserveMonths } : {}),
+        ...(args.essentialMonthly !== undefined
+          ? { essentialMonthlyCents: toCents(args.essentialMonthly, "Custo básico do mês") }
+          : {}),
       }),
   }),
 };

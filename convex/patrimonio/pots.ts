@@ -77,8 +77,11 @@ export async function reserveTargetForUser(
     .query("patrimonioSettings")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .unique();
+  const months = settings?.reserveMonths ?? DEFAULT_RESERVE_MONTHS;
+  const essential = settings?.essentialMonthlyCents ?? 0;
+  if (essential > 0) return reserveTargetCents(essential, months);
   const avg = await averageMonthlySpendCents(ctx, userId, nowMs);
-  return reserveTargetCents(avg, settings?.reserveMonths ?? DEFAULT_RESERVE_MONTHS);
+  return reserveTargetCents(avg, months);
 }
 
 async function userPots(ctx: DbCtx, userId: UserId): Promise<PotDoc[]> {

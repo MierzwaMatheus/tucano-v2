@@ -228,6 +228,8 @@ export interface PatrimonioSettingsView {
   funBudgetCents: number;
   scrollMaxCents: number;
   reserveMonths: number;
+  essentialMonthlyCents: number;
   avgMonthlySpendCents: number;
+  reserveBasis: "essential" | "average";
   reserveTargetCents: number;
 }

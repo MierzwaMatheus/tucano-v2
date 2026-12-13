@@ -7,6 +7,7 @@ export interface SettingsValues {
   funBudgetCents: number;
   scrollMaxCents: number;
   reserveMonths: number;
+  essentialMonthlyCents: number;
 }
 
 interface Props {
@@ -30,16 +31,27 @@ export function SettingsForm({ settings, busy, error, saved, onSave }: Props): J
   const [scroll, setScroll] = useState(toField(settings.scrollMaxCents));
   const [months, setMonths] = useState(String(settings.reserveMonths));
   const onFun = useMonetaryInput(fun, (f) => setFun(f));
+  const [essential, setEssential] = useState(
+    settings.essentialMonthlyCents > 0 ? toField(settings.essentialMonthlyCents) : "",
+  );
   const onScroll = useMonetaryInput(scroll, (f) => setScroll(f));
+  const onEssential = useMonetaryInput(essential, (f) => setEssential(f));
   const monthsNumber = Number(months);
-  const previewTarget = Number.isFinite(monthsNumber) ? settings.avgMonthlySpendCents * monthsNumber : 0;
+  const essentialCents = parseBRL(essential);
+  const baseCents = essentialCents > 0 ? essentialCents : settings.avgMonthlySpendCents;
+  const previewTarget = Number.isFinite(monthsNumber) ? baseCents * monthsNumber : 0;
 
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ funBudgetCents: parseBRL(fun), scrollMaxCents: parseBRL(scroll), reserveMonths: monthsNumber });
+        onSave({
+          funBudgetCents: parseBRL(fun),
+          scrollMaxCents: parseBRL(scroll),
+          reserveMonths: monthsNumber,
+          essentialMonthlyCents: essentialCents,
+        });
       }}
     >
       <div>
@@ -50,6 +62,20 @@ export function SettingsForm({ settings, busy, error, saved, onSave }: Props): J
       <div>
         <label className={label} htmlFor="scroll-max">Teto de cada pergaminho (R$)</label>
         <input id="scroll-max" inputMode="numeric" className={input} value={scroll} onChange={onScroll} placeholder="0,00" />
+      </div>
+      <div>
+        <label className={label} htmlFor="essential-monthly">Custo básico do mês (R$)</label>
+        <input
+          id="essential-monthly"
+          inputMode="numeric"
+          className={input}
+          value={essential}
+          onChange={onEssential}
+          placeholder="0,00"
+        />
+        <p className="text-xs text-text-muted mt-1">
+          Aluguel, contas, compras e uma folga. A reserva cobre isso. Vazio usa o gasto médio.
+        </p>
       </div>
       <div>
         <label className={label} htmlFor="reserve-months">Meses da reserva de emergência</label>
@@ -63,7 +89,8 @@ export function SettingsForm({ settings, busy, error, saved, onSave }: Props): J
           onChange={(e) => setMonths(e.target.value)}
         />
         <p className="text-xs text-text-muted mt-1">
-          Gasto médio: <span className="font-semibold text-text-secondary">{formatBRL(settings.avgMonthlySpendCents)}</span>/mês ·
+          {essentialCents > 0 ? "Custo básico" : "Gasto médio"}:{" "}
+          <span className="font-semibold text-text-secondary">{formatBRL(baseCents)}</span>/mês ·
           alvo da reserva: <span className="font-semibold text-accent">{formatBRL(previewTarget)}</span>
         </p>
       </div>
