@@ -53,7 +53,7 @@ export async function currentUserId(ctx: Ctx, need?: Permission): Promise<Id<"us
   await assertNotRevoked(ctx, identity);
   if (
     need &&
-    !hasAccess(getAccessFromIdentity(identity as Record<string, unknown>), { scope: need })
+    !hasAccess(getAccessFromIdentity(identity as Record<string, unknown>), { permission: need })
   ) {
     throw new ConvexError(`Você não tem permissão para ${NEEDS[need]} no Tucano.`);
   }
