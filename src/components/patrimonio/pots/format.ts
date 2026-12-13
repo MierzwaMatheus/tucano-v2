@@ -44,7 +44,7 @@ export function monthLabel(month: number): string {
 }
 
 export function centsToInput(cents: number): string {
-  return (cents / 100).toFixed(2).replace(".", ",");
+  return (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function signedBRL(cents: number): string {

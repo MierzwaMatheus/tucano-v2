@@ -1,5 +1,6 @@
 import type { JSX } from "react";
 import { parseBRL } from "./format";
+import { useMonetaryInput } from "../../../hooks/useMonetaryInput";
 
 interface Props {
   label: string;
@@ -16,13 +17,14 @@ export function centsOf(value: string): number {
 }
 
 export function MoneyField({ label, value, onChange, placeholder = "0,00" }: Props): JSX.Element {
+  const handleChange = useMonetaryInput(value, (formatted) => onChange(formatted));
   return (
     <label className="block">
       <span className="block text-xs text-text-secondary mb-1">{label}</span>
       <input
         value={value}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d,.]/g, ""))}
-        inputMode="decimal"
+        onChange={handleChange}
+        inputMode="numeric"
         placeholder={placeholder}
         aria-label={label}
         className={INPUT_CLASS}
