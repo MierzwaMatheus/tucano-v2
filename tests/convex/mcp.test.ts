@@ -28,11 +28,11 @@ function setup() {
   return t;
 }
 
-async function newUser(t, scopes?: string[], gkScopes: string[] = ALL) {
+async function newUser(t, scopes?: string[], gkPermissions: string[] = ALL) {
   const userId = await t.run((ctx) =>
     ctx.db.insert("users", { email: `${Math.random()}@test.dev` }),
   );
-  const asUser = await asGateKeyUser(t, userId, gkScopes);
+  const asUser = await asGateKeyUser(t, userId, gkPermissions);
   const sub = asUser.sub;
   const { apiKey } = await t.action(internal.mcp.createApiKeyForUser, {
     userId,
@@ -86,7 +86,7 @@ describe("MCP do Tucano", () => {
     const t = setup();
     const a = await newUser(t);
     expect((await a.call("list_categories")).isError).toBe(false);
-    gatekey.set(a.sub, { scopes: ALL, suspended: true });
+    gatekey.set(a.sub, { permissions: ALL, suspended: true });
     const suspenso = await a.call("list_categories");
     expect(suspenso.isError).toBe(true);
     expect(suspenso.text).toMatch(/suspenso/);

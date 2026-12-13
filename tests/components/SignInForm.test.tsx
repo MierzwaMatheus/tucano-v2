@@ -34,6 +34,7 @@ describe("SignInForm", () => {
   test("access_denied usa a frase do GateKey", () => {
     gkError = Object.assign(new Error("Seu acesso ao Tucano está suspenso."), {
       code: "access_denied",
+      stateVerified: true,
     });
     const out = html();
     expect(out).toContain("Seu acesso ao Tucano está suspenso.");

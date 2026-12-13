@@ -37,7 +37,7 @@ async function serverToken(): Promise<string> {
 }
 
 type GrantsResponse = {
-  data: { suspended?: boolean; grants: { scopes: string[] }[] }[];
+  data: { suspended?: boolean; grants: { permissions: string[] }[] }[];
 };
 
 /** Mensagem de recusa, ou null se a conta do GateKey (`sub`) tem a permissão agora. */
@@ -51,7 +51,7 @@ export async function gateKeyDenial(sub: string, need: Permission): Promise<stri
   const row = ((await res.json()) as GrantsResponse).data[0];
   if (!row) return "Você não tem mais acesso ao Tucano no GateKey.";
   if (row.suspended) return "Seu acesso ao Tucano está suspenso no GateKey.";
-  if (!row.grants.some((g) => g.scopes.includes(need))) {
+  if (!row.grants.some((g) => g.permissions.includes(need))) {
     return `Você não tem permissão para ${NEEDS[need]} no Tucano.`;
   }
   return null;
