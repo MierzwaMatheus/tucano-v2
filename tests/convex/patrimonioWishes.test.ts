@@ -219,22 +219,5 @@ describe("internas para o Telegram", () => {
     expect(again[0].wishes.map((w) => w.name)).toEqual(["A"]);
   });
 
-  test("decideWishForUser e confirmTransferForUser seguem a mesma regra", async () => {
-    const { t, userId, as } = await setup();
-    await pot(t, userId);
-    const id = await dueWish(t, as, 5000, "Caneca");
-    const listed = await t.query(internal.patrimonio.wishes.listDueWishesForUser, { userId });
-    expect(listed.map((w) => w.id)).toEqual([id]);
-    const r = await t.mutation(internal.patrimonio.wishes.decideWishForUser, { userId, wishId: id, decision: "give_up" });
-    expect(r).toMatchObject({ wishName: "Caneca", suggestedCents: 5000, minCents: 500, potName: "Reserva" });
-    const c = await t.mutation(internal.patrimonio.wishes.confirmTransferForUser, { userId, movementId: r.movementId, amountCents: 500 });
-    expect(c.amountCents).toBe(500);
-  });
 
-  test("outro usuário não decide vontade alheia", async () => {
-    const { t, as } = await setup();
-    const id = await dueWish(t, as);
-    const other = await t.run((c) => c.db.insert("users", { email: "z@z.com" }));
-    await expect(t.mutation(internal.patrimonio.wishes.decideWishForUser, { userId: other, wishId: id, decision: "buy" })).rejects.toThrow();
-  });
 });

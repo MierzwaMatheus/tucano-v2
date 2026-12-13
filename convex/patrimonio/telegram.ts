@@ -1,36 +1,7 @@
-import { v, ConvexError } from "convex/values";
-import { internalAction, internalQuery, type ActionCtx } from "../_generated/server";
+import { v } from "convex/values";
+import { internalAction, internalQuery } from "../_generated/server";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
 import type { WishTrigger } from "./types";
-
-export interface InlineButton {
-  text: string;
-  callback_data: string;
-}
-
-export interface InlineKeyboard {
-  inline_keyboard: InlineButton[][];
-}
-
-export interface TelegramEntity {
-  type: string;
-  offset: number;
-  length: number;
-}
-
-export interface TelegramCallbackQuery {
-  id: string;
-  from: { id: number };
-  data?: string;
-  message?: {
-    message_id: number;
-    chat: { id: number };
-    text?: string;
-    entities?: TelegramEntity[];
-    reply_markup?: InlineKeyboard;
-  };
-}
 
 export interface DueWish {
   id: string;
@@ -40,22 +11,7 @@ export interface DueWish {
   createdAt: number;
 }
 
-export interface WishDecisionResult {
-  wishName: string;
-  movementId?: string;
-  suggestedCents?: number;
-  minCents?: number;
-  potName?: string;
-}
-
-export type CallbackAction =
-  | { kind: "wish"; decision: "buy" | "give_up"; wishId: string }
-  | { kind: "transfer"; action: "all" | "other"; movementId: string; amountCents: number };
-
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BUTTON_NAME_MAX = 18;
-const GENERIC_ERROR = "Não deu para registrar agora. Tente de novo pelo app ou pelo Claude.";
-const TRANSFER_XP = 25;
 
 const TRIGGER_LABELS: Record<WishTrigger, string> = {
   tedio: "tédio",
@@ -90,38 +46,7 @@ function waitedText(createdAt: number, nowMs: number): string {
   return days === 1 ? "Guardado há 1 dia" : `Guardado há ${days} dias`;
 }
 
-function shortName(name: string): string {
-  return name.length > BUTTON_NAME_MAX ? `${name.slice(0, BUTTON_NAME_MAX).trimEnd()}…` : name;
-}
-
-export function wishCallbackData(decision: "buy" | "give_up", wishId: string): string {
-  return `w:${decision === "buy" ? "b" : "g"}:${wishId}`;
-}
-
-export function transferCallbackData(action: "all" | "other", movementId: string, amountCents: number): string {
-  return `t:${action === "all" ? "a" : "o"}:${movementId}:${amountCents}`;
-}
-
-export function parseCallbackData(data: string | undefined): CallbackAction | null {
-  if (!data) return null;
-  const parts = data.split(":");
-  if (parts[0] === "w" && parts.length === 3 && parts[2]) {
-    if (parts[1] === "b") return { kind: "wish", decision: "buy", wishId: parts[2] };
-    if (parts[1] === "g") return { kind: "wish", decision: "give_up", wishId: parts[2] };
-    return null;
-  }
-  if (parts[0] === "t" && parts.length === 4 && parts[2] && /^\d+$/.test(parts[3])) {
-    const amountCents = Number(parts[3]);
-    if (parts[1] === "a") return { kind: "transfer", action: "all", movementId: parts[2], amountCents };
-    if (parts[1] === "o") return { kind: "transfer", action: "other", movementId: parts[2], amountCents };
-  }
-  return null;
-}
-
-export function buildDueWishesMessage(
-  wishes: DueWish[],
-  nowMs: number,
-): { text: string; replyMarkup: InlineKeyboard } {
+export function buildDueWishesMessage(wishes: DueWish[], nowMs: number): string {
   const title =
     wishes.length === 1 ? "1 vontade venceu hoje" : `${wishes.length} vontades venceram hoje`;
   const items = wishes.map(
@@ -129,50 +54,7 @@ export function buildDueWishesMessage(
       `• <b>${escapeHtml(w.name)}</b> · ${formatCentsShort(w.amountCents)}\n` +
       `${waitedText(w.createdAt, nowMs)} · gatilho: ${TRIGGER_LABELS[w.trigger]}`,
   );
-  const text = [`<b>${title}</b>`, ...items, "Ainda quer? Responda aqui ou pelo Claude."].join("\n\n");
-  const single = wishes.length === 1;
-  const inline_keyboard = wishes.map((w) => [
-    {
-      text: single ? "Ainda quero" : `${shortName(w.name)}: ainda quero`,
-      callback_data: wishCallbackData("buy", w.id),
-    },
-    { text: "Desisti", callback_data: wishCallbackData("give_up", w.id) },
-  ]);
-  return { text, replyMarkup: { inline_keyboard } };
-}
-
-export function buildBoughtText(wishName: string): string {
-  return `${escapeHtml(wishName)} liberado. Compra registrada no Tucano.`;
-}
-
-export function buildGivenUpText(wishName: string): string {
-  return `${escapeHtml(wishName)}: desistência registrada.`;
-}
-
-export function buildGiveUpMessage(input: {
-  movementId: string;
-  suggestedCents: number;
-  minCents: number;
-  potName: string;
-}): { text: string; replyMarkup: InlineKeyboard } {
-  const amount = formatCents(input.suggestedCents);
-  return {
-    text: `Boa. Manda ${amount} para <b>${escapeHtml(input.potName)}</b> e toque em Transferi quando fizer.`,
-    replyMarkup: {
-      inline_keyboard: [
-        [{ text: `Transferi ${amount}`, callback_data: transferCallbackData("all", input.movementId, input.suggestedCents) }],
-        [{ text: "Transferi outro valor", callback_data: transferCallbackData("other", input.movementId, input.minCents) }],
-      ],
-    },
-  };
-}
-
-export function buildTransferDoneText(xp: number): string {
-  return xp > 0 ? `Guardado. +${xp} XP.` : "Guardado.";
-}
-
-export function buildOtherAmountText(minCents: number): string {
-  return `Ajuste o valor pelo app ou pelo Claude. O mínimo é ${formatCents(minCents)}.`;
+  return [`<b>${title}</b>`, ...items, "Ainda quer? Decida pelo Claude ou na aba Patrimônio."].join("\n\n");
 }
 
 export function buildWeeklyReviewMessage(input: { pendingTransfers: number; appUrl?: string }): string {
@@ -193,32 +75,6 @@ export function buildReleaseMessage(input: { potName: string; amountCents: numbe
   return `Liberado: ${formatCents(input.amountCents)} do pote <b>${escapeHtml(input.potName)}</b>.`;
 }
 
-const ENTITY_TAGS: Record<string, string> = { bold: "b", italic: "i", underline: "u", strikethrough: "s", code: "code" };
-
-export function entitiesToHtml(text: string, entities: TelegramEntity[] = []): string {
-  const opens = new Map<number, string[]>();
-  const closes = new Map<number, string[]>();
-  for (const e of entities) {
-    const tag = ENTITY_TAGS[e.type];
-    if (!tag) continue;
-    opens.set(e.offset, [...(opens.get(e.offset) ?? []), `<${tag}>`]);
-    closes.set(e.offset + e.length, [`</${tag}>`, ...(closes.get(e.offset + e.length) ?? [])]);
-  }
-  let out = "";
-  for (let i = 0; i <= text.length; i++) {
-    out += (closes.get(i) ?? []).join("") + (opens.get(i) ?? []).join("");
-    if (i < text.length) out += escapeHtml(text[i]);
-  }
-  return out;
-}
-
-export function withoutRowsFor(markup: InlineKeyboard | undefined, id: string): InlineKeyboard {
-  const rows = markup?.inline_keyboard ?? [];
-  return {
-    inline_keyboard: rows.filter((row) => !row.some((b) => b.callback_data.split(":")[2] === id)),
-  };
-}
-
 async function callTelegram(method: string, payload: Record<string, unknown>): Promise<void> {
   await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
@@ -227,144 +83,8 @@ async function callTelegram(method: string, payload: Record<string, unknown>): P
   });
 }
 
-export async function sendTelegramMessage(
-  chatId: number,
-  text: string,
-  replyMarkup?: InlineKeyboard,
-): Promise<void> {
-  await callTelegram("sendMessage", {
-    chat_id: chatId,
-    text,
-    parse_mode: "HTML",
-    ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-  });
-}
-
-export async function answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {
-  await callTelegram("answerCallbackQuery", {
-    callback_query_id: callbackQueryId,
-    ...(text ? { text } : {}),
-  });
-}
-
-export async function editMessageText(
-  chatId: number,
-  messageId: number,
-  text: string,
-  replyMarkup?: InlineKeyboard,
-): Promise<void> {
-  await callTelegram("editMessageText", {
-    chat_id: chatId,
-    message_id: messageId,
-    text,
-    parse_mode: "HTML",
-    ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-  });
-}
-
-function friendlyError(error: unknown): string {
-  if (error instanceof ConvexError && typeof error.data === "string") return error.data;
-  return GENERIC_ERROR;
-}
-
-async function appendToMessage(
-  query: TelegramCallbackQuery,
-  chatId: number,
-  line: string,
-  itemId: string,
-): Promise<void> {
-  const message = query.message;
-  if (!message) {
-    await sendTelegramMessage(chatId, line);
-    return;
-  }
-  const original = entitiesToHtml(message.text ?? "", message.entities);
-  const text = original ? `${original}\n\n${line}` : line;
-  await editMessageText(chatId, message.message_id, text, withoutRowsFor(message.reply_markup, itemId));
-}
-
-async function runCallbackAction(
-  ctx: ActionCtx,
-  userId: Id<"users">,
-  query: TelegramCallbackQuery,
-  action: CallbackAction,
-): Promise<void> {
-  const chatId = query.message?.chat.id ?? query.from.id;
-  if (action.kind === "wish") {
-    const result: WishDecisionResult = await ctx.runMutation(internal.patrimonio.wishes.decideWishForUser, {
-      userId,
-      wishId: action.wishId as Id<"wishes">,
-      decision: action.decision,
-    });
-    if (action.decision === "buy") {
-      await appendToMessage(query, chatId, buildBoughtText(result.wishName), action.wishId);
-      return;
-    }
-    await appendToMessage(query, chatId, buildGivenUpText(result.wishName), action.wishId);
-    if (result.movementId && result.suggestedCents && result.potName) {
-      const { text, replyMarkup } = buildGiveUpMessage({
-        movementId: result.movementId,
-        suggestedCents: result.suggestedCents,
-        minCents: result.minCents ?? result.suggestedCents,
-        potName: result.potName,
-      });
-      await sendTelegramMessage(chatId, text, replyMarkup);
-    }
-    return;
-  }
-  if (action.action === "other") {
-    await sendTelegramMessage(chatId, buildOtherAmountText(action.amountCents));
-    return;
-  }
-  const result: unknown = await ctx.runMutation(internal.patrimonio.wishes.confirmTransferForUser, {
-    userId,
-    movementId: action.movementId as Id<"potMovements">,
-    amountCents: action.amountCents,
-  });
-  const text = buildTransferDoneText(xpFromResult(result));
-  if (query.message) await editMessageText(chatId, query.message.message_id, text);
-  else await sendTelegramMessage(chatId, text);
-}
-
-function xpFromResult(result: unknown): number {
-  if (result && typeof result === "object") {
-    const r = result as Record<string, unknown>;
-    for (const key of ["xpAwarded", "awarded", "xp"]) {
-      if (typeof r[key] === "number") return r[key] as number;
-    }
-  }
-  return TRANSFER_XP;
-}
-
-export async function handleCallbackQuery(
-  ctx: ActionCtx,
-  query: TelegramCallbackQuery,
-  authorizedTelegramId: string | undefined,
-): Promise<Response> {
-  const telegramId = String(query.from.id);
-  if (telegramId !== authorizedTelegramId) {
-    console.log("[Telegram Webhook] Telegram ID não autorizado:", telegramId);
-    await answerCallbackQuery(query.id, "Acesso não autorizado.");
-    return new Response("Proibido", { status: 403 });
-  }
-  const user = await ctx.runQuery(internal.telegramHelpers.findUserByTelegramIdInternal, { telegramId });
-  if (!user) {
-    await answerCallbackQuery(query.id, "Usuário não vinculado. Faça login no app primeiro.");
-    return new Response("OK");
-  }
-  const action = parseCallbackData(query.data);
-  if (!action) {
-    await answerCallbackQuery(query.id, "Esse botão não vale mais.");
-    return new Response("OK");
-  }
-  try {
-    await runCallbackAction(ctx, user._id, query, action);
-  } catch (error) {
-    console.error("[Telegram Webhook] Erro no botão:", error);
-    await sendTelegramMessage(query.message?.chat.id ?? query.from.id, friendlyError(error));
-  }
-  await answerCallbackQuery(query.id);
-  return new Response("OK");
+export async function sendTelegramMessage(chatId: number, text: string): Promise<void> {
+  await callTelegram("sendMessage", { chat_id: chatId, text, parse_mode: "HTML" });
 }
 
 export const getTelegramIdForUser = internalQuery({
@@ -422,8 +142,7 @@ export const sendDailyWishNotice = internalAction({
         userId: group.userId,
       });
       if (!telegramId) continue;
-      const { text, replyMarkup } = buildDueWishesMessage(group.wishes, nowMs);
-      await sendTelegramMessage(Number(telegramId), text, replyMarkup);
+      await sendTelegramMessage(Number(telegramId), buildDueWishesMessage(group.wishes, nowMs));
       notified++;
     }
     return { notified };

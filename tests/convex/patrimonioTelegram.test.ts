@@ -7,15 +7,10 @@ import { internal } from "../../convex/_generated/api";
 import crons from "../../convex/crons";
 import {
   buildDueWishesMessage,
-  buildGiveUpMessage,
   buildReleaseMessage,
-  buildTransferDoneText,
   buildWeeklyReviewMessage,
-  entitiesToHtml,
   escapeHtml,
   formatCents,
-  parseCallbackData,
-  withoutRowsFor,
 } from "../../convex/patrimonio/telegram";
 
 const OWNER = "777";
@@ -48,7 +43,6 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const sent = (method: string) => calls.filter((c) => c.method === method).map((c) => c.body);
-const flatButtons = (markup) => markup.inline_keyboard.flat();
 
 describe("mensagens", () => {
   test("formatCents e escapeHtml", () => {
@@ -58,8 +52,8 @@ describe("mensagens", () => {
     expect(escapeHtml("<a & b>")).toBe("&lt;a &amp; b&gt;");
   });
 
-  test("vontades vencidas no formato aprovado", () => {
-    const { text, replyMarkup } = buildDueWishesMessage(
+  test("vontades vencidas viram aviso sem botões", () => {
+    const text = buildDueWishesMessage(
       [
         { id: "w1", name: "Fone bluetooth", amountCents: 30000, trigger: "tedio", createdAt: NOW - 3 * DAY },
         { id: "w2", name: "Jaqueta <nova>", amountCents: 45050, trigger: "anuncio", createdAt: NOW - 1 * DAY },
@@ -70,75 +64,17 @@ describe("mensagens", () => {
       "<b>2 vontades venceram hoje</b>\n\n" +
         "• <b>Fone bluetooth</b> · R$ 300\nGuardado há 3 dias · gatilho: tédio\n\n" +
         "• <b>Jaqueta &lt;nova&gt;</b> · R$ 450,50\nGuardado há 1 dia · gatilho: anúncio\n\n" +
-        "Ainda quer? Responda aqui ou pelo Claude.",
+        "Ainda quer? Decida pelo Claude ou na aba Patrimônio.",
     );
-    expect(replyMarkup.inline_keyboard).toEqual([
-      [
-        { text: "Fone bluetooth: ainda quero", callback_data: "w:b:w1" },
-        { text: "Desisti", callback_data: "w:g:w1" },
-      ],
-      [
-        { text: "Jaqueta <nova>: ainda quero", callback_data: "w:b:w2" },
-        { text: "Desisti", callback_data: "w:g:w2" },
-      ],
-    ]);
   });
 
-  test("uma vontade só usa singular e botões sem nome", () => {
-    const { text, replyMarkup } = buildDueWishesMessage(
+  test("uma vontade só usa singular", () => {
+    const text = buildDueWishesMessage(
       [{ id: "w1", name: "Livro", amountCents: 8000, trigger: "outro", createdAt: NOW - 1000 }],
       NOW,
     );
     expect(text.startsWith("<b>1 vontade venceu hoje</b>")).toBe(true);
     expect(text).toContain("Guardado hoje · gatilho: outro");
-    expect(replyMarkup.inline_keyboard[0].map((b) => b.text)).toEqual(["Ainda quero", "Desisti"]);
-  });
-
-  test("nome longo é encurtado no botão", () => {
-    const { replyMarkup } = buildDueWishesMessage(
-      [
-        { id: "a", name: "Cadeira gamer ergonômica com apoio", amountCents: 1, trigger: "outro", createdAt: NOW },
-        { id: "b", name: "X", amountCents: 1, trigger: "outro", createdAt: NOW },
-      ],
-      NOW,
-    );
-    expect(replyMarkup.inline_keyboard[0][0].text).toBe("Cadeira gamer ergo…: ainda quero");
-  });
-
-  test("desisti sugere a transferência com dois botões", () => {
-    const { text, replyMarkup } = buildGiveUpMessage({
-      movementId: ID, suggestedCents: 30000, minCents: 3000, potName: "Reserva de emergência",
-    });
-    expect(text).toBe("Boa. Manda R$ 300,00 para <b>Reserva de emergência</b> e toque em Transferi quando fizer.");
-    expect(replyMarkup.inline_keyboard).toEqual([
-      [{ text: "Transferi R$ 300,00", callback_data: `t:a:${ID}:30000` }],
-      [{ text: "Transferi outro valor", callback_data: `t:o:${ID}:3000` }],
-    ]);
-  });
-
-  test("callback_data cabe em 64 bytes", () => {
-    const { replyMarkup } = buildGiveUpMessage({
-      movementId: ID, suggestedCents: 999999999999, minCents: 99999999999, potName: "x",
-    });
-    for (const b of flatButtons(replyMarkup)) {
-      expect(new TextEncoder().encode(b.callback_data).length).toBeLessThanOrEqual(64);
-    }
-  });
-
-  test("parse do callback_data", () => {
-    expect(parseCallbackData("w:b:abc")).toEqual({ kind: "wish", decision: "buy", wishId: "abc" });
-    expect(parseCallbackData("w:g:abc")).toEqual({ kind: "wish", decision: "give_up", wishId: "abc" });
-    expect(parseCallbackData("t:a:m1:30000")).toEqual({ kind: "transfer", action: "all", movementId: "m1", amountCents: 30000 });
-    expect(parseCallbackData("t:o:m1:3000")).toEqual({ kind: "transfer", action: "other", movementId: "m1", amountCents: 3000 });
-    expect(parseCallbackData("w:x:abc")).toBeNull();
-    expect(parseCallbackData("t:a:m1:abc")).toBeNull();
-    expect(parseCallbackData("w:b:")).toBeNull();
-    expect(parseCallbackData(undefined)).toBeNull();
-  });
-
-  test("transferência confirmada mostra o XP", () => {
-    expect(buildTransferDoneText(25)).toBe("Guardado. +25 XP.");
-    expect(buildTransferDoneText(0)).toBe("Guardado.");
   });
 
   test("revisão de domingo com e sem link", () => {
@@ -154,19 +90,6 @@ describe("mensagens", () => {
 
   test("retirada liberada", () => {
     expect(buildReleaseMessage({ potName: "Viagem", amountCents: 50000 })).toBe("Liberado: R$ 500,00 do pote <b>Viagem</b>.");
-  });
-
-  test("entidades voltam a HTML e linhas do item saem do teclado", () => {
-    expect(
-      entitiesToHtml("Oi Fone <x>", [{ type: "bold", offset: 3, length: 4 }]),
-    ).toBe("Oi <b>Fone</b> &lt;x&gt;");
-    const markup = {
-      inline_keyboard: [
-        [{ text: "a", callback_data: "w:b:1" }, { text: "b", callback_data: "w:g:1" }],
-        [{ text: "c", callback_data: "w:b:2" }, { text: "d", callback_data: "w:g:2" }],
-      ],
-    };
-    expect(withoutRowsFor(markup, "1")).toEqual({ inline_keyboard: [markup.inline_keyboard[1]] });
   });
 });
 
@@ -204,95 +127,19 @@ function callback(t, data, { from = Number(OWNER), header = OWNER, message = und
   });
 }
 
-describe("webhook com callback_query", () => {
-  test("token secreto errado é recusado", async () => {
+describe("webhook sem botões", () => {
+  test("toque em botão antigo não muda nada", async () => {
     const { t, wishId } = await setup();
-    const res = await callback(t, `w:b:${wishId}`, { header: "outro" });
-    expect(res.status).toBe(401);
-    expect((await t.run((c) => c.db.get(wishId))).status).toBe("due");
-  });
-
-  test("telegramId não autorizado é recusado e o botão para de carregar", async () => {
-    const { t, wishId } = await setup();
-    const res = await callback(t, `w:b:${wishId}`, { from: 999 });
-    expect(res.status).toBe(403);
-    expect(sent("answerCallbackQuery")).toEqual([{ callback_query_id: "cb1", text: "Acesso não autorizado." }]);
-    expect((await t.run((c) => c.db.get(wishId))).status).toBe("due");
-  });
-
-  test("ainda quero registra a compra e edita a mensagem do item", async () => {
-    const { t, wishId } = await setup();
-    const message = {
-      message_id: 10,
-      chat: { id: Number(OWNER) },
-      text: "2 vontades venceram hoje",
-      entities: [{ type: "bold", offset: 0, length: 24 }],
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "a", callback_data: `w:b:${wishId}` }, { text: "b", callback_data: `w:g:${wishId}` }],
-          [{ text: "c", callback_data: "w:b:outro" }, { text: "d", callback_data: "w:g:outro" }],
-        ],
-      },
-    };
-    const res = await callback(t, `w:b:${wishId}`, { message });
-    expect(res.status).toBe(200);
-    expect((await t.run((c) => c.db.get(wishId))).status).toBe("bought");
-    const [edit] = sent("editMessageText");
-    expect(edit).toMatchObject({ chat_id: Number(OWNER), message_id: 10, parse_mode: "HTML" });
-    expect(edit.text).toBe("<b>2 vontades venceram hoje</b>\n\nFone bluetooth liberado. Compra registrada no Tucano.");
-    expect(edit.reply_markup).toEqual({ inline_keyboard: [message.reply_markup.inline_keyboard[1]] });
-    expect(sent("answerCallbackQuery")).toEqual([{ callback_query_id: "cb1" }]);
-  });
-
-  test("desisti pede a transferência com botões", async () => {
-    const { t, wishId } = await setup();
-    await callback(t, `w:g:${wishId}`);
-    expect((await t.run((c) => c.db.get(wishId))).status).toBe("given_up");
-    const [movement] = await t.run((c) => c.db.query("potMovements").collect());
-    const [msg] = sent("sendMessage");
-    expect(msg.text).toBe("Boa. Manda R$ 300,00 para <b>Reserva de emergência</b> e toque em Transferi quando fizer.");
-    expect(flatButtons(msg.reply_markup).map((b) => b.callback_data)).toEqual([
-      `t:a:${movement._id}:30000`,
-      `t:o:${movement._id}:3000`,
-    ]);
-    expect(sent("answerCallbackQuery")).toHaveLength(1);
-  });
-
-  test("transferi confirma com o valor sugerido", async () => {
-    const { t, wishId } = await setup();
-    await callback(t, `w:g:${wishId}`);
-    const [movement] = await t.run((c) => c.db.query("potMovements").collect());
-    calls = [];
-    await callback(t, `t:a:${movement._id}:30000`, {
-      message: { message_id: 11, chat: { id: Number(OWNER) }, text: "Boa." },
-    });
-    expect(await t.run((c) => c.db.get(movement._id))).toMatchObject({ status: "confirmed", amountCents: 30000 });
-    const [edit] = sent("editMessageText");
-    expect(edit).toMatchObject({ message_id: 11, text: "Guardado. +25 XP." });
-    expect(sent("answerCallbackQuery")).toHaveLength(1);
-  });
-
-  test("outro valor pede ajuste pelo app ou pelo Claude", async () => {
-    const { t } = await setup();
-    await callback(t, `t:o:${ID}:3000`);
-    const [msg] = sent("sendMessage");
-    expect(msg.text).toBe("Ajuste o valor pelo app ou pelo Claude. O mínimo é R$ 30,00.");
-    expect(sent("answerCallbackQuery")).toHaveLength(1);
-  });
-
-  test("erro vira texto amigável", async () => {
-    const { t, wishId } = await setup();
-    await t.run((c) => c.db.patch(wishId, { status: "bought" }));
     const res = await callback(t, `w:b:${wishId}`);
     expect(res.status).toBe(200);
-    expect(sent("sendMessage")[0].text).toBe("Não deu para registrar agora. Tente de novo pelo app ou pelo Claude.");
-    expect(sent("answerCallbackQuery")).toHaveLength(1);
+    expect(calls).toEqual([]);
+    expect((await t.run((c) => c.db.get(wishId))).status).toBe("due");
   });
 
-  test("botão desconhecido só para de carregar", async () => {
+  test("token secreto errado é recusado", async () => {
     const { t } = await setup();
-    await callback(t, "zz");
-    expect(sent("answerCallbackQuery")).toEqual([{ callback_query_id: "cb1", text: "Esse botão não vale mais." }]);
+    const res = await callback(t, "w:b:x", { header: "outro" });
+    expect(res.status).toBe(401);
   });
 });
 
@@ -324,6 +171,7 @@ describe("agendamentos", () => {
     expect(msg.chat_id).toBe(Number(OWNER));
     expect(msg.text).toContain("<b>1 vontade venceu hoje</b>");
     expect(msg.text).toContain("<b>Tênis</b>");
+    expect(msg.reply_markup).toBeUndefined();
   });
 
   test("retiradas liberadas viram aviso", async () => {

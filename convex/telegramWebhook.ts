@@ -1,10 +1,6 @@
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
-import {
-  handleCallbackQuery,
-  sendTelegramMessage,
-  type TelegramCallbackQuery,
-} from "./patrimonio/telegram";
+import { sendTelegramMessage } from "./patrimonio/telegram";
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const TELEGRAM_SECRET = process.env.TELEGRAM_SECRET;
@@ -44,7 +40,6 @@ interface TelegramMessage {
 
 interface TelegramUpdate {
   message?: TelegramMessage;
-  callback_query?: TelegramCallbackQuery;
 }
 
 export const telegramWebhook = httpAction(async (ctx, request) => {
@@ -58,10 +53,6 @@ export const telegramWebhook = httpAction(async (ctx, request) => {
 
     const body = await request.json();
     const update = body as TelegramUpdate;
-
-    if (update.callback_query) {
-      return await handleCallbackQuery(ctx, update.callback_query, TELEGRAM_SECRET);
-    }
 
     if (!update.message) {
       return new Response("OK");

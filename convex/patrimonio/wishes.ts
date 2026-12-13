@@ -32,7 +32,6 @@ export const vTrigger = v.union(
   v.literal("outro"),
 );
 export const vDecision = v.union(v.literal("buy"), v.literal("give_up"), v.literal("scroll"));
-const vInternalDecision = v.union(v.literal("buy"), v.literal("give_up"));
 
 export type Decision = Infer<typeof vDecision>;
 
@@ -507,32 +506,6 @@ export const markDueWishes = internalMutation({
       })),
     }));
   },
-});
-
-export const decideWishForUser = internalMutation({
-  args: { userId: v.id("users"), wishId: v.id("wishes"), decision: vInternalDecision },
-  handler: async (ctx, args) => {
-    const r = await decideWishCore(ctx, args.userId, args.wishId, args.decision);
-    return {
-      wishName: r.wishName,
-      ...(r.movementId ? { movementId: r.movementId } : {}),
-      ...(r.suggestedCents !== undefined ? { suggestedCents: r.suggestedCents } : {}),
-      ...(r.minCents !== undefined ? { minCents: r.minCents } : {}),
-      ...(r.potName ? { potName: r.potName } : {}),
-      ...(r.warning ? { warning: r.warning } : {}),
-    };
-  },
-});
-
-export const confirmTransferForUser = internalMutation({
-  args: { userId: v.id("users"), movementId: v.id("potMovements"), amountCents: v.number() },
-  handler: async (ctx, args) =>
-    await confirmTransferCore(ctx, args.userId, args.movementId, args.amountCents),
-});
-
-export const listDueWishesForUser = internalQuery({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => (await listWishesForUser(ctx, userId)).due,
 });
 
 function formatLocal(ms: number): string {
