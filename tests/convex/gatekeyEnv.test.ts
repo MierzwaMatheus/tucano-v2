@@ -86,7 +86,7 @@ describe("chamadas de servidor", () => {
     vi.stubGlobal("fetch", async (input: string) => {
       urls.push(String(input));
       if (String(input).endsWith("/token")) return Response.json({ access_token: "tk", expires_in: 300 });
-      return Response.json({ data: [{ grants: [{ scopes: ["tucano:read"] }] }] });
+      return Response.json({ data: [{ grants: [{ permissions: ["tucano:read"] }] }] });
     });
     const { gateKeyDenial } = await import("../../convex/lib/gatekeyServer");
     expect(await gateKeyDenial("u1", "tucano:read")).toBeNull();

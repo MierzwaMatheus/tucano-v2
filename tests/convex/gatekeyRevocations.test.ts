@@ -136,7 +136,7 @@ describe("requisição com token revogado", () => {
       subject: "gk_ana",
       gv: 5,
       profile: { email: "ana@teste.dev" },
-      access: { profiles: ["dono"], scopes: ["tucano:read", "tucano:write"], modifiers: [] },
+      access: { profiles: ["dono"], permissions: ["tucano:read", "tucano:write"] },
     });
     expect(await novo.query(api.categories.list, {})).toEqual([]);
   });
@@ -148,7 +148,7 @@ describe("requisição com token revogado", () => {
       subject: "gk_ana",
       gv: 1,
       profile: { email: "ana@teste.dev" },
-      access: { profiles: ["dono"], scopes: ["tucano:read", "tucano:write"], modifiers: [] },
+      access: { profiles: ["dono"], permissions: ["tucano:read", "tucano:write"] },
     });
     expect(await ana.query(api.categories.list, {})).toEqual([]);
   });
