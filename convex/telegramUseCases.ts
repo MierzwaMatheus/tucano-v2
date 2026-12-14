@@ -9,6 +9,8 @@ export interface TransactionAddParams {
   categoryName?: string;
   description?: string;
   isPaid?: boolean;
+  envelopeName?: string;
+  suggestEnvelope?: string;
 }
 
 export interface TransactionAddCreditParams {
@@ -22,6 +24,8 @@ export interface TransactionAddCreditParams {
   competenceMonth?: number;
   competenceYear?: number;
   isPaid?: boolean;
+  envelopeName?: string;
+  suggestEnvelope?: string;
 }
 
 export interface TransactionAddRecurringParams {
@@ -64,6 +68,52 @@ export interface TransactionsQueryParams {
   limit?: number;
 }
 
+type UseCaseCtx = {
+  runQuery: ActionCtx["runQuery"];
+  runMutation: ActionCtx["runMutation"];
+};
+
+type EnvelopeChoice =
+  | { ok: true; id: Id<"envelopes">; name: string }
+  | { ok: false; message: string };
+
+async function chooseOpenEnvelope(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  envelopeName: string,
+): Promise<EnvelopeChoice> {
+  const found = await ctx.runQuery(internal.telegramEnvelopes.findOpenInternal, {
+    userId,
+    envelopeName,
+  });
+  if (!found.ok) return { ok: false, message: found.message };
+  return { ok: true, id: found.value.id, name: found.value.name };
+}
+
+async function linkLastToEnvelope(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  envelope: { id: Id<"envelopes">; name: string },
+): Promise<string> {
+  const linked = await ctx.runMutation(internal.telegramEnvelopes.linkLastInternal, {
+    userId,
+    envelopeId: envelope.id,
+  });
+  if (!linked.ok) return `\n⚠️ ${linked.message}`;
+  return `\n📦 Acrescentado no envelope "${envelope.name}".`;
+}
+
+async function envelopeSuggestion(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  suggestEnvelope: string | undefined,
+): Promise<string> {
+  if (!suggestEnvelope) return "";
+  const choice = await chooseOpenEnvelope(ctx, userId, suggestEnvelope);
+  if (!choice.ok) return "";
+  return `\n📦 Isso parece do envelope "${choice.name}". Acrescento nele? (responda "sim")`;
+}
+
 export async function executeTransactionAdd(
   ctx: {
     runQuery: ActionCtx["runQuery"];
@@ -72,6 +122,11 @@ export async function executeTransactionAdd(
   userId: Id<"users">,
   params: TransactionAddParams,
 ): Promise<string> {
+  const envelope = params.envelopeName
+    ? await chooseOpenEnvelope(ctx, userId, params.envelopeName)
+    : null;
+  if (envelope && !envelope.ok) return `${envelope.message} Nada foi lançado.`;
+
   const categoryId: Id<"categories"> | undefined = params.categoryName
     ? (((await ctx.runQuery(
         internal.telegramHelpers.findCategoryByNameInternal,
@@ -94,7 +149,10 @@ export async function executeTransactionAdd(
   const categoryText = categoryId
     ? ` na categoria "${params.categoryName}"`
     : "";
-  return `${typeText} de R$ ${(params.amountCents / 100).toFixed(2)}${categoryText} adicionada!`;
+  const envelopeText = envelope
+    ? await linkLastToEnvelope(ctx, userId, envelope)
+    : await envelopeSuggestion(ctx, userId, params.suggestEnvelope);
+  return `${typeText} de R$ ${(params.amountCents / 100).toFixed(2)}${categoryText} adicionada!${envelopeText}`;
 }
 
 export async function executeTransactionAddCredit(
@@ -105,6 +163,11 @@ export async function executeTransactionAddCredit(
   userId: Id<"users">,
   params: TransactionAddCreditParams,
 ): Promise<string> {
+  const envelope = params.envelopeName
+    ? await chooseOpenEnvelope(ctx, userId, params.envelopeName)
+    : null;
+  if (envelope && !envelope.ok) return `${envelope.message} Nada foi lançado.`;
+
   const categoryId: Id<"categories"> | undefined = params.categoryName
     ? (((await ctx.runQuery(
         internal.telegramHelpers.findCategoryByNameInternal,
@@ -150,7 +213,10 @@ export async function executeTransactionAddCredit(
       : "";
   const typeText = params.type === "income" ? "receita" : "despesa";
   const categoryText = categoryId ? ` em "${params.categoryName}"` : "";
-  return `${typeText} de R$ ${(params.amountCents / 100).toFixed(2)}${installmentText}${categoryText} no ${params.cardName} adicionada!`;
+  const envelopeText = envelope
+    ? await linkLastToEnvelope(ctx, userId, envelope)
+    : await envelopeSuggestion(ctx, userId, params.suggestEnvelope);
+  return `${typeText} de R$ ${(params.amountCents / 100).toFixed(2)}${installmentText}${categoryText} no ${params.cardName} adicionada!${envelopeText}`;
 }
 
 export async function executeTransactionAddRecurring(
@@ -466,4 +532,94 @@ export async function executeQueryAllLists(
       )
       .join("\n")
   );
+}
+
+export interface EnvelopeCreateParams {
+  name: string;
+  typeName: string;
+  description?: string;
+}
+
+function reais(cents: number): string {
+  return (cents / 100).toFixed(2);
+}
+
+export async function executeEnvelopeListOpen(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+): Promise<string> {
+  const open = await ctx.runQuery(internal.telegramEnvelopes.listOpenInternal, { userId });
+  if (open.length === 0) return "Nenhum envelope aberto.";
+  return (
+    "📦 Envelopes abertos:\n" +
+    open
+      .map((e) => `• ${e.name} (${e.typeName}) - líquido R$ ${reais(e.netCents)}, ${e.transactionCount} lançamento(s)`)
+      .join("\n")
+  );
+}
+
+export async function executeEnvelopeCreate(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  params: EnvelopeCreateParams,
+): Promise<string> {
+  const created = await ctx.runMutation(internal.telegramEnvelopes.createInternal, {
+    userId,
+    name: params.name,
+    typeName: params.typeName,
+    description: params.description,
+  });
+  if (!created.ok) return created.message;
+  return `Envelope "${params.name}" criado${created.value.typeCreated ? ` (tipo novo: ${params.typeName})` : ""}!`;
+}
+
+export async function executeEnvelopeShow(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  envelopeName: string,
+): Promise<string> {
+  const shown = await ctx.runQuery(internal.telegramEnvelopes.showInternal, {
+    userId,
+    envelopeName,
+  });
+  if (!shown.ok) return shown.message;
+  const e = shown.value;
+  const lines = e.transactions.map(
+    (t) =>
+      `${t.type === "income" ? "💚" : "🔴"} R$ ${reais(t.amountCents)} - ${t.name}${t.installment ? ` (${t.installment})` : ""}`,
+  );
+  return (
+    `📦 ${e.name} (${e.typeName}, ${e.status === "open" ? "aberto" : "fechado"})\n` +
+    (lines.length ? `${lines.join("\n")}\n` : "Sem lançamentos.\n") +
+    `💸 Despesas: R$ ${reais(e.expenseCents)}\n` +
+    `💰 Receitas: R$ ${reais(e.incomeCents)}\n` +
+    `📈 Líquido: R$ ${reais(e.netCents)}\n` +
+    `⏳ Pendente: R$ ${reais(e.pendingCents)}`
+  );
+}
+
+export async function executeEnvelopeSetStatus(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  envelopeName: string,
+  status: "open" | "closed",
+): Promise<string> {
+  const done = await ctx.runMutation(internal.telegramEnvelopes.setStatusInternal, {
+    userId,
+    envelopeName,
+    status,
+  });
+  if (!done.ok) return done.message;
+  return `Envelope "${done.value.name}" ${status === "closed" ? "fechado" : "reaberto"}!`;
+}
+
+export async function executeEnvelopeLinkLast(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  envelopeName: string,
+): Promise<string> {
+  const envelope = await chooseOpenEnvelope(ctx, userId, envelopeName);
+  if (!envelope.ok) return envelope.message;
+  const text = await linkLastToEnvelope(ctx, userId, envelope);
+  return text.trim();
 }

@@ -58,6 +58,7 @@ import type * as shoppingItems from "../shoppingItems.js";
 import type * as shoppingLists from "../shoppingLists.js";
 import type * as storage from "../storage.js";
 import type * as telegramAudio from "../telegramAudio.js";
+import type * as telegramEnvelopes from "../telegramEnvelopes.js";
 import type * as telegramHelpers from "../telegramHelpers.js";
 import type * as telegramUseCases from "../telegramUseCases.js";
 import type * as telegramWebhook from "../telegramWebhook.js";
@@ -121,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   shoppingLists: typeof shoppingLists;
   storage: typeof storage;
   telegramAudio: typeof telegramAudio;
+  telegramEnvelopes: typeof telegramEnvelopes;
   telegramHelpers: typeof telegramHelpers;
   telegramUseCases: typeof telegramUseCases;
   telegramWebhook: typeof telegramWebhook;

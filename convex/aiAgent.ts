@@ -43,7 +43,15 @@ Siga o passo a passo para entender e processar cada solicitação:
 - **Assinatura/Recorrente**: "assinei Netflix 55", "plano mensal de 30"
 - **Com competência**: "gastei 200 em março", "conta de luz de fevereiro"
 
-#### 3. CONSULTAS
+#### 3. ENVELOPES
+Envelope agrupa os lançamentos de um mesmo evento (ex. "Saída 13/12", "Natal em família"), com um tipo (ex. "Saída com amigos").
+- **Criar**: "cria o envelope Saída 13/12 do tipo Saída com amigos"
+- **Ver envelopes abertos**: "meus envelopes", "envelopes abertos"
+- **Ver um envelope**: "mostra o envelope Natal", "quanto deu a saída 13/12?"
+- **Fechar / reabrir**: "fecha o envelope Natal", "reabre a saída 13/12"
+- **Acrescentar o último lançamento**: "sim" depois de uma sugestão do assistente, ou "põe isso no envelope Natal"
+
+#### 4. CONSULTAS
 - **Resumo mensal**: "quanto gastei esse mês?", "mostra meu resumo"
 - **Transações**: "mostra minhas transações", "minhas despesas", "minhas receitas"
 - **Por cartão**: "transações do Nubank", "gastos no cartão"
@@ -64,9 +72,17 @@ Retorne APENAS JSON válido com este formato:
 - "query_all_lists": {}
 
 #### Transações:
-- "transaction_add": {"type": "income"|"expense", "amountCents": number, "name": string, "categoryName"?: string, "description"?: string, "isPaid"?: boolean}
-- "transaction_add_credit": {"type": "income"|"expense", "amountCents": number, "name": string, "cardName": string, "categoryName"?: string, "installments"?: number, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean}
+- "transaction_add": {"type": "income"|"expense", "amountCents": number, "name": string, "categoryName"?: string, "description"?: string, "isPaid"?: boolean, "envelopeName"?: string, "suggestEnvelope"?: string}
+- "transaction_add_credit": {"type": "income"|"expense", "amountCents": number, "name": string, "cardName": string, "categoryName"?: string, "installments"?: number, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean, "envelopeName"?: string, "suggestEnvelope"?: string}
 - "transaction_add_recurring": {"type": "income"|"expense", "amountCents": number, "name": string, "isSubscription": boolean, "categoryName"?: string, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean}
+
+#### Envelopes:
+- "envelope_create": {"name": string, "typeName": string, "description"?: string}
+- "envelope_list_open": {}
+- "envelope_show": {"envelopeName": string}
+- "envelope_close": {"envelopeName": string}
+- "envelope_reopen": {"envelopeName": string}
+- "envelope_link_last": {"envelopeName": string}
 
 #### Consultas:
 - "query_month_summary": {}
@@ -90,6 +106,12 @@ Retorne APENAS JSON válido com este formato:
 - Para pagamento: se o usuário dizer "já pago", "paguei", "foi pago" → isPaid: true
 - Por padrão: transações são criadas como "pendente" (pending), não como pagas
 - Apenas transações à vista (sem cartão) podem ser criadas como "pagas" (paid) se explicitamente mencionado
+
+#### Para envelopes (REGRA):
+- Nenhum lançamento entra num envelope sozinho. Use "envelopeName" em transaction_add/transaction_add_credit SOMENTE quando o usuário citar o envelope na própria mensagem (ex.: "gastei 50 de uber na saída 13/12"). Lançamento recorrente nunca leva envelope.
+- Se o gasto parecer pertencer a um dos ENVELOPES ABERTOS listados no contexto (compare nome, descrição, tipo e data), NÃO preencha "envelopeName": lance o gasto normalmente e preencha "suggestEnvelope" com o nome exato do envelope; o sistema pergunta ao usuário se quer acrescentar.
+- Só quando o usuário responder "sim" (ou equivalente) a uma sugestão que está no histórico, use "envelope_link_last" com o nome do envelope sugerido. Se responder "não", não faça nada (action "unknown" com uma resposta curta).
+- Pode haver vários envelopes abertos ao mesmo tempo. Em dúvida entre dois, não sugira.
 
 #### Para quantias:
 - "50 reais" = 5000 centavos
@@ -200,6 +222,23 @@ function validateActionParams(
     }
   }
 
+  if (action === "envelope_create") {
+    if (typeof params.name !== "string" || typeof params.typeName !== "string") {
+      throw new Error("envelope_create: name and typeName are required");
+    }
+  }
+
+  if (
+    action === "envelope_show" ||
+    action === "envelope_close" ||
+    action === "envelope_reopen" ||
+    action === "envelope_link_last"
+  ) {
+    if (typeof params.envelopeName !== "string") {
+      throw new Error(`${action}: envelopeName is required`);
+    }
+  }
+
   if (action === "query_card_transactions") {
     if (typeof params.cardName !== "string") {
       throw new Error("query_card_transactions: cardName is required");
@@ -270,7 +309,18 @@ export const processMessage = httpAction(async (ctx, request) => {
       { userId },
     );
 
+    const openEnvelopes = await ctx.runQuery(
+      internal.telegramEnvelopes.listOpenInternal,
+      { userId },
+    );
+
     const categoryList = categories.map((c) => c.name).join(", ");
+    const envelopeList = openEnvelopes
+      .map(
+        (e) =>
+          `${e.name} (tipo ${e.typeName}, ${new Date(e.date).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}${e.description ? `, ${e.description}` : ""})`,
+      )
+      .join("; ");
     const cardList = cards.map((c) => c.name).join(", ");
 
     const historyContext =
@@ -281,7 +331,7 @@ export const processMessage = httpAction(async (ctx, request) => {
     let response: Response;
     let lastError: Error | null = null;
 
-    const enrichedPrompt = `${SYSTEM_PROMPT}\n\n### CATEGORIAS CADASTRADAS DO USUÁRIO:\n${categoryList || "Nenhuma categoria cadastrada"}\n\n### CARTÕES CADASTRADOS DO USUÁRIO:\n${cardList || "Nenhum cartão cadastrado"}\n\n_use estes nomes de cartões para buscar o cardName correto_${historyContext}`;
+    const enrichedPrompt = `${SYSTEM_PROMPT}\n\n### CATEGORIAS CADASTRADAS DO USUÁRIO:\n${categoryList || "Nenhuma categoria cadastrada"}\n\n### CARTÕES CADASTRADOS DO USUÁRIO:\n${cardList || "Nenhum cartão cadastrado"}\n\n_use estes nomes de cartões para buscar o cardName correto_\n\n### ENVELOPES ABERTOS DO USUÁRIO:\n${envelopeList || "Nenhum envelope aberto"}${historyContext}`;
 
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -417,6 +467,8 @@ export const processMessage = httpAction(async (ctx, request) => {
         categoryName: params.categoryName as string | undefined,
         description: params.description as string | undefined,
         isPaid: params.isPaid as boolean | undefined,
+        envelopeName: params.envelopeName as string | undefined,
+        suggestEnvelope: params.suggestEnvelope as string | undefined,
       });
     } else if (parsed.action === "query_month_summary") {
       actionResult = await useCases.executeQueryMonthSummary(ctx, userId);
@@ -438,6 +490,8 @@ export const processMessage = httpAction(async (ctx, request) => {
         competenceMonth: params.competenceMonth as number | undefined,
         competenceYear: params.competenceYear as number | undefined,
         isPaid: params.isPaid as boolean | undefined,
+        envelopeName: params.envelopeName as string | undefined,
+        suggestEnvelope: params.suggestEnvelope as string | undefined,
       });
     } else if (parsed.action === "transaction_add_recurring") {
       actionResult = await useCases.executeTransactionAddRecurring(
@@ -476,6 +530,40 @@ export const processMessage = httpAction(async (ctx, request) => {
       );
     } else if (parsed.action === "query_all_lists") {
       actionResult = await useCases.executeQueryAllLists(ctx, userId);
+    } else if (parsed.action === "envelope_create") {
+      actionResult = await useCases.executeEnvelopeCreate(ctx, userId, {
+        name: params.name as string,
+        typeName: params.typeName as string,
+        description: params.description as string | undefined,
+      });
+    } else if (parsed.action === "envelope_list_open") {
+      actionResult = await useCases.executeEnvelopeListOpen(ctx, userId);
+    } else if (parsed.action === "envelope_show") {
+      actionResult = await useCases.executeEnvelopeShow(
+        ctx,
+        userId,
+        params.envelopeName as string,
+      );
+    } else if (parsed.action === "envelope_close") {
+      actionResult = await useCases.executeEnvelopeSetStatus(
+        ctx,
+        userId,
+        params.envelopeName as string,
+        "closed",
+      );
+    } else if (parsed.action === "envelope_reopen") {
+      actionResult = await useCases.executeEnvelopeSetStatus(
+        ctx,
+        userId,
+        params.envelopeName as string,
+        "open",
+      );
+    } else if (parsed.action === "envelope_link_last") {
+      actionResult = await useCases.executeEnvelopeLinkLast(
+        ctx,
+        userId,
+        params.envelopeName as string,
+      );
     } else if (parsed.action === "unknown") {
       actionResult =
         parsed.userMessage ||
