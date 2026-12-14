@@ -220,6 +220,31 @@ describe("ciclo de vida", () => {
     expect(open).toHaveLength(2);
   });
 
+  test("descrição opcional: cria, aparece nas listas, edita e limpa", async () => {
+    const { asA } = await setup();
+    const envelopeId = await asA.mutation(api.envelopes.create, {
+      name: "Saída 13/12",
+      description: " bar com João e Ana, depois pizza ",
+      typeName: "Saída",
+      date: DEC_13_2025,
+    });
+    expect((await asA.query(api.envelopes.get, { envelopeId })).envelope.description).toBe(
+      "bar com João e Ana, depois pizza",
+    );
+    expect((await asA.query(api.envelopes.listOpen, {}))[0].description).toBe("bar com João e Ana, depois pizza");
+    const [byYear] = await asA.query(api.envelopes.listByYear, { year: 2025 });
+    expect(byYear.description).toBe("bar com João e Ana, depois pizza");
+    const [byType] = await asA.query(api.envelopes.listByTypeAndYear, { typeId: byYear.typeId, year: 2025 });
+    expect(byType.description).toBe("bar com João e Ana, depois pizza");
+
+    await asA.mutation(api.envelopes.update, { envelopeId, description: "só o bar" });
+    expect((await asA.query(api.envelopes.get, { envelopeId })).envelope.description).toBe("só o bar");
+    await asA.mutation(api.envelopes.update, { envelopeId, name: "Saída" });
+    expect((await asA.query(api.envelopes.get, { envelopeId })).envelope.description).toBe("só o bar");
+    await asA.mutation(api.envelopes.update, { envelopeId, description: null });
+    expect((await asA.query(api.envelopes.get, { envelopeId })).envelope.description).toBeUndefined();
+  });
+
   test("apagar envelope desvincula os lançamentos e não os apaga", async () => {
     const { t, a, asA } = await setup();
     const envelopeId = await asA.mutation(api.envelopes.create, { name: "A", typeName: "T", date: DEC_13_2025 });
