@@ -11,6 +11,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { McpConsentPage } from "./pages/McpConsentPage";
 import { ConnectAiPage } from "./pages/ConnectAiPage";
 import { CallbackPage } from "./pages/CallbackPage";
+import { EnvelopePage } from "./pages/EnvelopePage";
 
 export const router = createBrowserRouter([
   {
@@ -44,6 +45,10 @@ export const router = createBrowserRouter([
       {
         path: "dashboard",
         element: <DashboardPage />,
+      },
+      {
+        path: "envelopes/:envelopeId",
+        element: <EnvelopePage />,
       },
       {
         path: "categories",

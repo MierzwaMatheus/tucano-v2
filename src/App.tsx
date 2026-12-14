@@ -64,11 +64,16 @@ export default function App() {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const user = useQuery(api.users.getCurrentUser);
 
-  const pathTab = location.pathname.slice(1);
+  const pathTab = location.pathname.slice(1).split("/")[0];
   const currentTab = (
-    pathTab === "categories" || pathTab === "connect" || pathTab === "contacts"
+    pathTab === "categories" ||
+    pathTab === "connect" ||
+    pathTab === "contacts" ||
+    pathTab === "envelope-types"
       ? "settings"
-      : pathTab || "finance"
+      : pathTab === "envelopes"
+        ? "finance"
+        : pathTab || "finance"
   ) as Tab;
 
   const handleTabChange = (path: string) => {
