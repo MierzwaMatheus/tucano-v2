@@ -418,3 +418,22 @@ describe("isolamento entre usuários", () => {
     expect(await envelopeOf(t, txA)).toBe(envelopeId);
   });
 });
+
+describe("listagem do mês", () => {
+  test("lançamento num envelope traz o nome do envelope", async () => {
+    const { t, a, asA } = await setup();
+    const inside = await insertTx(t, a, { name: "Bar" });
+    await insertTx(t, a, { name: "Mercado" });
+    const envelopeId = await asA.mutation(api.envelopes.create, {
+      name: "Saída 13/12",
+      typeName: "Saída com amigos",
+      date: DEC_13_2025,
+      transactionIds: [inside],
+    });
+
+    const list = await asA.query(api.transactions.listByPeriod, { month: 12, year: 2025 });
+    const byName = Object.fromEntries(list.map((x) => [x.name, x.envelope]));
+    expect(byName.Bar).toEqual({ _id: envelopeId, name: "Saída 13/12" });
+    expect(byName.Mercado).toBeNull();
+  });
+});

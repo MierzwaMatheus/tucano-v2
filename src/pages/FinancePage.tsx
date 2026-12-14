@@ -14,7 +14,9 @@ import {
   ChevronUp,
   Pencil,
   User,
+  Mail,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { formatBRL, toCents, fromCents } from "../lib/currency";
 import {
   CATEGORY_SELECT,
@@ -39,12 +41,18 @@ import {
   FloatingActionButton,
   ResponsiveModal,
 } from "../components/FloatingActionButton";
+import { OpenEnvelopesStrip } from "../components/envelopes/OpenEnvelopesStrip";
+import { AddChooser } from "../components/envelopes/AddChooser";
+import { EnvelopeForm } from "../components/envelopes/EnvelopeForm";
+import { ENVELOPE_LABELS } from "../lib/envelopes";
 
 export function FinancePage() {
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [showAdd, setShowAdd] = useState(false);
+  const [showChooser, setShowChooser] = useState(false);
+  const [showNewEnvelope, setShowNewEnvelope] = useState(false);
   const [editTarget, setEditTarget] = useState<{
     id: Id<"transactions">;
     name: string;
@@ -75,6 +83,7 @@ export function FinancePage() {
   const categories = useQuery(api.categories.list, {}) ?? [];
   const creditCards = useQuery(api.creditCards.list) ?? [];
   const contacts = useQuery(api.contacts.list) ?? [];
+  const openEnvelopes = useQuery(api.envelopes.listOpen, {}) ?? [];
 
   const addTransaction = useMutation(api.transactions.addTransaction);
   const editTransaction = useMutation(api.transactions.editTransaction);
@@ -99,6 +108,7 @@ export function FinancePage() {
     isCredit: false,
     creditCardId: "" as string,
     contactId: "" as string,
+    envelopeId: "" as string,
     isRecurring: false,
     isSubscription: false,
     installments: "1",
@@ -147,6 +157,10 @@ export function FinancePage() {
       contactId: form.contactId
         ? (form.contactId as Id<"contacts">)
         : undefined,
+      envelopeId:
+        form.envelopeId && !form.isRecurring
+          ? (form.envelopeId as Id<"envelopes">)
+          : undefined,
     });
     setShowAdd(false);
     setForm({
@@ -159,6 +173,7 @@ export function FinancePage() {
       isCredit: false,
       creditCardId: "",
       contactId: "",
+      envelopeId: "",
       isRecurring: false,
       isSubscription: false,
       installments: "1",
@@ -242,6 +257,7 @@ export function FinancePage() {
         isCredit: false,
         creditCardId: "",
         contactId: "",
+        envelopeId: "",
         isRecurring: false,
         isSubscription: false,
         installments: "1",
@@ -258,13 +274,15 @@ export function FinancePage() {
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-2xl font-bold text-text-primary">Visão</h1>
         <button
-          onClick={() => setShowAdd(true)}
+          onClick={() => setShowChooser(true)}
           className="hidden md:flex items-center gap-2 bg-accent text-surface-page px-4 py-2.5 rounded-button font-medium hover:bg-accent-hover transition-colors shadow-card"
         >
           <Plus size={18} />
           {ACTIONS.ADD}
         </button>
       </div>
+
+      <OpenEnvelopesStrip envelopes={openEnvelopes} />
 
       <div className="flex justify-center mb-5">
         <MonthNavigator
@@ -413,9 +431,33 @@ export function FinancePage() {
       )}
 
       <FloatingActionButton
-        onClick={() => setShowAdd(true)}
-        ariaLabel="Adicionar transação"
+        onClick={() => setShowChooser(true)}
+        ariaLabel="Adicionar"
       />
+
+      {showChooser && (
+        <AddChooser
+          onClose={() => setShowChooser(false)}
+          onTransaction={() => {
+            setShowChooser(false);
+            setShowAdd(true);
+          }}
+          onEnvelope={() => {
+            setShowChooser(false);
+            setShowNewEnvelope(true);
+          }}
+        />
+      )}
+
+      {showNewEnvelope && (
+        <ResponsiveModal
+          title={ENVELOPE_LABELS.NEW_ENVELOPE}
+          onClose={() => setShowNewEnvelope(false)}
+          isOpen
+        >
+          <EnvelopeForm onSaved={() => setShowNewEnvelope(false)} />
+        </ResponsiveModal>
+      )}
 
       {renewal && (
         <RenewRecurringDialog
@@ -443,6 +485,7 @@ export function FinancePage() {
             availableCategories={availableCategories}
             creditCards={creditCards}
             contacts={contacts}
+            openEnvelopes={openEnvelopes}
             onSubmit={editTarget ? handleEditSubmit : handleAdd}
             isEditing={!!editTarget}
           />
@@ -529,6 +572,7 @@ interface TransactionRowProps {
     category?: { name: string; color?: string; icon?: string } | null;
     creditCard?: { name: string } | null;
     contact?: { name: string } | null;
+    envelope?: { _id: Id<"envelopes">; name: string } | null;
   };
   onToggle: () => void;
   onDelete: () => void;
@@ -612,6 +656,16 @@ function TransactionRow({
             <span className="text-xs text-text-muted flex items-center gap-0.5">
               <CreditCard size={10} /> {tx.creditCard.name}
             </span>
+          )}
+          {tx.envelope && (
+            <Link
+              to={`/envelopes/${tx.envelope._id}`}
+              className="text-xs text-text-muted hover:text-accent transition-colors flex items-center gap-0.5 max-w-[160px]"
+              aria-label={`Envelope ${tx.envelope.name}`}
+            >
+              <Mail size={10} className="flex-shrink-0" />
+              <span className="truncate">{tx.envelope.name}</span>
+            </Link>
           )}
           <span
             className={`text-xs px-1.5 py-0.5 rounded-full ${

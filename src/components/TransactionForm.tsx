@@ -25,6 +25,7 @@ interface FormState {
   isCredit: boolean;
   creditCardId: string;
   contactId: string;
+  envelopeId: string;
   isRecurring: boolean;
   isSubscription: boolean;
   installments: string;
@@ -43,6 +44,7 @@ interface TransactionFormProps {
   }>;
   creditCards: Array<{ _id: Id<"creditCards">; name: string }>;
   contacts: Array<{ _id: Id<"contacts">; name: string }>;
+  openEnvelopes?: Array<{ _id: Id<"envelopes">; name: string }>;
   onSubmit: () => void;
   isEditing?: boolean;
 }
@@ -53,6 +55,7 @@ export const TransactionForm = React.memo(function TransactionForm({
   availableCategories,
   creditCards,
   contacts,
+  openEnvelopes = [],
   onSubmit,
   isEditing = false,
 }: TransactionFormProps): React.ReactElement {
@@ -175,6 +178,36 @@ export const TransactionForm = React.memo(function TransactionForm({
         </select>
       </div>
 
+      {!isEditing && openEnvelopes.length > 0 && (
+        <div>
+          <label
+            htmlFor="transaction-envelope"
+            className="block text-sm font-medium text-text-secondary mb-1"
+          >
+            Envelope (opcional)
+          </label>
+          <select
+            id="transaction-envelope"
+            className="w-full px-3 py-2.5 rounded-input bg-surface-elevated border border-border text-text-primary focus:border-accent outline-none disabled:opacity-50"
+            value={form.isRecurring ? "" : form.envelopeId}
+            disabled={form.isRecurring}
+            onChange={(e) => setForm({ ...form, envelopeId: e.target.value })}
+          >
+            <option value="">Sem envelope</option>
+            {openEnvelopes.map((e) => (
+              <option key={e._id} value={e._id}>
+                {e.name}
+              </option>
+            ))}
+          </select>
+          {form.isRecurring && (
+            <p className="text-xs text-text-muted mt-1">
+              Lançamento recorrente não entra em envelope.
+            </p>
+          )}
+        </div>
+      )}
+
       <div>
         <label
           htmlFor="transaction-description"
@@ -285,6 +318,7 @@ export const TransactionForm = React.memo(function TransactionForm({
                   isSubscription: checked,
                   isRecurring: checked,
                   installments: "1",
+                  envelopeId: checked ? "" : form.envelopeId,
                 })
               }
               label={FORM_LABELS.IS_SUBSCRIPTION}
@@ -301,6 +335,7 @@ export const TransactionForm = React.memo(function TransactionForm({
             ...form,
             isRecurring: checked,
             installments: "1",
+            envelopeId: checked ? "" : form.envelopeId,
           })
         }
         label={FORM_LABELS.RECURRING}

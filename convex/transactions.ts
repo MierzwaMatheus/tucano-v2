@@ -96,8 +96,18 @@ export async function listByPeriodForUser(
       category: tx.categoryId ? await ctx.db.get(tx.categoryId) : null,
       creditCard: tx.creditCardId ? await ctx.db.get(tx.creditCardId) : null,
       contact: tx.contactId ? await ctx.db.get(tx.contactId) : null,
+      envelope: await envelopeLabel(ctx, tx.envelopeId),
     })),
   );
+}
+
+async function envelopeLabel(
+  ctx: QueryCtx,
+  envelopeId: Id<"envelopes"> | undefined,
+): Promise<{ _id: Id<"envelopes">; name: string } | null> {
+  if (!envelopeId) return null;
+  const envelope = await ctx.db.get(envelopeId);
+  return envelope ? { _id: envelope._id, name: envelope.name } : null;
 }
 
 export const listByPeriod = query({
