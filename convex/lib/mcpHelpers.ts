@@ -157,6 +157,7 @@ export const vTransactionView = v.object({
   subscription: v.boolean(),
   inStats: v.boolean(),
   description: v.optional(v.string()),
+  envelope: v.optional(v.string()),
 });
 
 export type TransactionView = Infer<typeof vTransactionView>;
@@ -165,6 +166,7 @@ export interface TransactionNames {
   category?: string;
   card?: string;
   contact?: string;
+  envelope?: string;
 }
 
 export function transactionView(
@@ -186,6 +188,7 @@ export function transactionView(
   if (names.category) view.category = names.category;
   if (names.card) view.card = names.card;
   if (names.contact) view.contact = names.contact;
+  if (names.envelope) view.envelope = names.envelope;
   if (tx.totalInstallments)
     view.installment = `${tx.installmentNumber ?? 1}/${tx.totalInstallments}`;
   if (tx.description) view.description = tx.description;

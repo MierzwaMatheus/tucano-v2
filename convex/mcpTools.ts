@@ -45,6 +45,7 @@ import {
   togglePurchasedForUser,
   updateItemForUser,
 } from "./shoppingItems";
+import { resolveEnvelopeRef } from "./lib/envelopeRefs";
 import { removeCatalogItemForUser } from "./productCatalog";
 import { getDashboardDataForUser } from "./dashboard";
 import {
@@ -165,7 +166,7 @@ async function periodTransactions(
     .collect();
 }
 
-async function resolveTransaction(
+export async function resolveTransaction(
   db: Db,
   user: UserId,
   ref: string,
@@ -190,15 +191,17 @@ async function viewOf(
   db: Db,
   tx: Doc<"transactions">,
 ): Promise<TransactionView> {
-  const [category, card, contact] = await Promise.all([
+  const [category, card, contact, envelope] = await Promise.all([
     tx.categoryId ? db.get(tx.categoryId) : null,
     tx.creditCardId ? db.get(tx.creditCardId) : null,
     tx.contactId ? db.get(tx.contactId) : null,
+    tx.envelopeId ? db.get(tx.envelopeId) : null,
   ]);
   return transactionView(tx, {
     category: category?.name,
     card: card?.name,
     contact: contact?.name,
+    envelope: envelope?.name,
   });
 }
 
@@ -523,6 +526,7 @@ export const addTransaction = internalMutation({
     description: v.optional(v.string()),
     contact: v.optional(v.string()),
     inStats: v.optional(v.boolean()),
+    envelope: v.optional(v.string()),
   },
   handler: async (ctx, args) =>
     asToolError(async () => {
@@ -547,6 +551,9 @@ export const addTransaction = internalMutation({
       const contact = args.contact
         ? await resolveContact(ctx.db, args.userId, args.contact)
         : null;
+      const envelope = args.envelope
+        ? await resolveEnvelopeRef(ctx.db, args.userId, args.envelope)
+        : null;
       const isFuture = date.ms > parseDate(undefined).ms;
       const paid = args.paid ?? (!card && !isFuture);
 
@@ -565,6 +572,7 @@ export const addTransaction = internalMutation({
         includeInStats: args.inStats ?? true,
         description: args.description,
         contactId: contact?._id,
+        envelopeId: envelope?._id,
       });
 
       const isGroup = !!args.recurring || installments > 1;
@@ -602,6 +610,9 @@ export const addTransaction = internalMutation({
         first: await viewOf(ctx.db, first),
         totalAmount: toReais(amountCents),
         occurrences: args.recurring ? 12 : installments,
+        ...(envelope && envelope.status === "closed"
+          ? { warning: `O envelope "${envelope.name}" está fechado.` }
+          : {}),
       };
     }),
 });

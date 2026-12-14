@@ -10,6 +10,7 @@ import { potTools } from "./mcpPatrimonio/pots";
 import { gameTools } from "./mcpPatrimonio/game";
 import { reviewTools } from "./mcpPatrimonio/review";
 import { fortressTools } from "./mcpPatrimonio/fortress";
+import { ENVELOPE_RULE, envelopeTools } from "./mcpEnvelopes/tools";
 
 const month = v.optional(v.string());
 const entryType = v.union(v.literal("despesa"), v.literal("receita"));
@@ -32,6 +33,8 @@ Como o app se comporta:
 - Lista de compras: marcar o ÚLTIMO item como comprado conclui a lista e lança a despesa sozinho. Não lance essa compra de novo com add_transaction. Desmarcar um item ou reabrir a lista apaga essa despesa.
 - complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Apagar uma lista não apaga a despesa que ela lançou.
 - Item sem preço herda o último preço, unidade e marca do catálogo; produto novo sem preço entra com R$ 0,00 (avise o usuário).
+- Envelope: agrupa os lançamentos de um mesmo evento (ex. "Saída 13/12", "Natal em família"), com um tipo (ex. "Saída com amigos") para somar e tirar a média no ano; total líquido = despesas menos receitas, e parcelado entra e sai inteiro. Podem existir vários envelopes abertos ao mesmo tempo.
+- Nenhum lançamento entra num envelope sozinho: só vincule (parâmetro envelope de add_transaction, link_transactions) quando o usuário citar o envelope. Se um gasto que ele está lançando parecer de um envelope ABERTO (compare nome, descrição, tipo e data com list_envelopes), SUGIRA ("Isso parece da Saída 13/12, acrescento no envelope?") e só vincule depois do sim. Apagar envelope só desvincula os lançamentos.
 - Contatos: só despesa PENDENTE vinculada vira "devo" no contato. get_contact_pending gera o Pix copia e cola; ele não marca nada como pago.
 
 Patrimônio (sala de espera, potes e jogo):
@@ -202,7 +205,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     add_transaction: tool({
       title: "Lançar gasto ou receita",
       description:
-        "Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (12 meses).",
+        `Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (12 meses). envelope (id ou nome) põe o lançamento num envelope; recorrente não entra em envelope. ${ENVELOPE_RULE}`,
       args: {
         type: entryType,
         name: v.string(),
@@ -217,6 +220,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
         description: v.optional(v.string()),
         contact: v.optional(v.string()),
         inStats: v.optional(v.boolean()),
+        envelope: v.optional(v.string()),
       },
       annotations: write,
       scope: WRITE,
@@ -543,6 +547,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     ...gameTools,
     ...reviewTools,
     ...fortressTools,
+    ...envelopeTools,
   },
 });
 
