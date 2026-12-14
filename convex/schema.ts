@@ -120,6 +120,7 @@ const applicationTables = {
     isCredit: v.boolean(),
     creditCardId: v.optional(v.id("creditCards")),
     contactId: v.optional(v.id("contacts")),
+    envelopeId: v.optional(v.id("envelopes")),
     installmentGroupId: v.optional(v.string()),
     installmentNumber: v.optional(v.number()),
     totalInstallments: v.optional(v.number()),
@@ -141,11 +142,38 @@ const applicationTables = {
     .index("by_user_contact_status", ["userId", "contactId", "status"])
     .index("by_recurring_group", ["recurringGroupId"])
     .index("by_installment_group", ["installmentGroupId"])
+    .index("by_envelope", ["envelopeId"])
     .index("by_card_period", [
       "creditCardId",
       "competenceYear",
       "competenceMonth",
     ]),
+
+  envelopeTypes: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    nameLower: v.string(),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_name", ["userId", "nameLower"]),
+
+  envelopes: defineTable({
+    userId: v.id("users"),
+    typeId: v.id("envelopeTypes"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    date: v.number(),
+    year: v.number(),
+    status: v.union(v.literal("open"), v.literal("closed")),
+    closedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user_status", ["userId", "status"])
+    .index("by_user_year_date", ["userId", "year", "date"])
+    .index("by_type_year_date", ["typeId", "year", "date"]),
 
   creditCards: defineTable({
     userId: v.id("users"),
