@@ -9,6 +9,7 @@ import {
 import { Doc, Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
+import { assertEnvelopeForNewTransaction } from "./envelopes";
 
 export function generateId(): string {
   return Math.random().toString(36).substring(2) + Date.now().toString(36);
@@ -172,6 +173,7 @@ export const addTransactionArgs = {
   includeInStats: v.boolean(),
   description: v.optional(v.string()),
   contactId: v.optional(v.id("contacts")),
+  envelopeId: v.optional(v.id("envelopes")),
 };
 
 export async function addTransactionForUser(
@@ -184,6 +186,14 @@ export async function addTransactionForUser(
   }
   if (args.categoryId) {
     await getOwned(ctx.db, args.categoryId, userId, "Categoria não encontrada");
+  }
+  if (args.envelopeId) {
+    await assertEnvelopeForNewTransaction(
+      ctx.db,
+      userId,
+      args.envelopeId,
+      args.isRecurring,
+    );
   }
 
   let closingDay = 1;
@@ -216,6 +226,7 @@ export async function addTransactionForUser(
       isCredit: args.isCredit,
       creditCardId: args.creditCardId,
       contactId: args.contactId,
+      envelopeId: args.envelopeId,
       isRecurring: false,
       isSubscription: args.isSubscription,
       includeInStats: args.includeInStats,
@@ -285,6 +296,7 @@ export async function addTransactionForUser(
         isCredit: args.isCredit,
         creditCardId: args.creditCardId,
         contactId: args.contactId,
+        envelopeId: args.envelopeId,
         isRecurring: false,
         isSubscription: args.isSubscription,
         installmentGroupId: groupId,
