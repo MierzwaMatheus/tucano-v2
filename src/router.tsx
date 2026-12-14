@@ -12,6 +12,7 @@ import { McpConsentPage } from "./pages/McpConsentPage";
 import { ConnectAiPage } from "./pages/ConnectAiPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { EnvelopePage } from "./pages/EnvelopePage";
+import { EnvelopeTypesPage } from "./pages/EnvelopeTypesPage";
 
 export const router = createBrowserRouter([
   {
@@ -49,6 +50,10 @@ export const router = createBrowserRouter([
       {
         path: "envelopes/:envelopeId",
         element: <EnvelopePage />,
+      },
+      {
+        path: "envelope-types",
+        element: <EnvelopeTypesPage />,
       },
       {
         path: "categories",
