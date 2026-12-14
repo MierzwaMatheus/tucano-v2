@@ -9,7 +9,9 @@ export type OwnedTable =
   | "contacts"
   | "shoppingLists"
   | "shoppingItems"
-  | "productCatalog";
+  | "productCatalog"
+  | "envelopes"
+  | "envelopeTypes";
 
 export async function getOwned<T extends OwnedTable>(
   db: DatabaseReader,

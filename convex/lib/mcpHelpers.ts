@@ -14,7 +14,7 @@ export interface LocalDate {
   ms: number;
 }
 
-function partsInSaoPaulo(ms: number): {
+export function partsInSaoPaulo(ms: number): {
   year: number;
   month: number;
   day: number;

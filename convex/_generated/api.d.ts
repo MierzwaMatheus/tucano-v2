@@ -16,6 +16,7 @@ import type * as contacts from "../contacts.js";
 import type * as creditCards from "../creditCards.js";
 import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
+import type * as envelopes from "../envelopes.js";
 import type * as gatekeyRevocations from "../gatekeyRevocations.js";
 import type * as http from "../http.js";
 import type * as lib_currentUser from "../lib/currentUser.js";
@@ -75,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   creditCards: typeof creditCards;
   crons: typeof crons;
   dashboard: typeof dashboard;
+  envelopes: typeof envelopes;
   gatekeyRevocations: typeof gatekeyRevocations;
   http: typeof http;
   "lib/currentUser": typeof lib_currentUser;
