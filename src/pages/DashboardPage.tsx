@@ -10,11 +10,13 @@ import {
   Package,
   ArrowUpRight,
   ArrowDownRight,
+  Mail,
 } from "lucide-react";
 import { formatBRL } from "../lib/currency";
 import { formatPercent, formatDiff } from "../lib/format";
 import { MonthNavigator } from "../components/MonthNavigator";
 import { DASHBOARD_LABELS } from "../lib/ui-strings";
+import { EnvelopesYearSection } from "../components/envelopes/EnvelopesYearSection";
 
 // Minimum bar height in pixels for chart visualization
 const MIN_BAR_HEIGHT = 4;
@@ -442,6 +444,11 @@ export function DashboardPage() {
             {DASHBOARD_LABELS.NO_RECURRING_ITEMS}
           </div>
         )}
+      </div>
+
+      <div className="mt-5">
+        <SectionTitle title={`Envelopes · ${year}`} icon={<Mail size={16} />} />
+        <EnvelopesYearSection year={year} />
       </div>
     </div>
   );
