@@ -10,6 +10,7 @@ import { RouterProvider } from "react-router-dom";
 import "./index.css";
 import { AccountGate } from "./AccountGate";
 import { gatekeyFront } from "./lib/gatekey";
+import { rememberReturnPath } from "./lib/session";
 import { router } from "./router";
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
@@ -24,6 +25,7 @@ createRoot(document.getElementById("root")!).render(
     postLogoutRedirectUri={`${window.location.origin}/`}
     scopes={["openid", "profile", "email", "offline_access"]}
     refreshStorage={refreshStorage}
+    silentSignIn={rememberReturnPath}
   >
     <ConvexProviderWithAuth client={convex} useAuth={useConvexAuthFromGateKey}>
       <GateKeyAccessBoundary>
