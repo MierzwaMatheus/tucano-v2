@@ -29,7 +29,9 @@ import {
   SUMMARY_LABELS,
   MODAL_TITLES,
 } from "../lib/ui-strings";
-import { MONTHS } from "../lib/dates";
+import { todayInput } from "../lib/dates";
+import { byEffectiveDueDate, dueLabel } from "../lib/dueDates";
+import { cn } from "../lib/utils";
 import { MonthNavigator } from "../components/MonthNavigator";
 import { CategorySelect } from "../components/CategorySelect";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -52,12 +54,16 @@ import {
 import { OpenEnvelopesStrip } from "../components/envelopes/OpenEnvelopesStrip";
 import { AddChooser } from "../components/envelopes/AddChooser";
 import { EnvelopeForm } from "../components/envelopes/EnvelopeForm";
+import { UpcomingDues } from "../components/UpcomingDues";
 import { ENVELOPE_LABELS } from "../lib/envelopes";
 
+const UPCOMING_DAYS = 7;
+
 export function FinancePage() {
-  const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
+  const [currentYear, currentMonth] = todayInput().split("-").map(Number);
+  const [month, setMonth] = useState(currentMonth);
+  const [year, setYear] = useState(currentYear);
+  const isCurrentMonth = month === currentMonth && year === currentYear;
   const [showAdd, setShowAdd] = useState(false);
   const [showChooser, setShowChooser] = useState(false);
   const [showNewEnvelope, setShowNewEnvelope] = useState(false);
@@ -81,6 +87,10 @@ export function FinancePage() {
   const summary = useQuery(api.transactions.summarize, { month, year });
   const transactions =
     useQuery(api.transactions.listByPeriod, { month, year }) ?? [];
+  const upcoming = useQuery(
+    api.upcoming.list,
+    isCurrentMonth ? { days: UPCOMING_DAYS } : "skip",
+  );
   const categories = useQuery(api.categories.list, {}) ?? [];
   const creditCards = useQuery(api.creditCards.list) ?? [];
   const contacts = useQuery(api.contacts.list, {}) ?? [];
@@ -94,9 +104,13 @@ export function FinancePage() {
   const expenses = transactions.filter((t) => t.type === "expense");
   const incomes = transactions.filter((t) => t.type === "income");
 
-  const unpaidExpenses = expenses.filter((t) => t.status === "pending");
+  const unpaidExpenses = expenses
+    .filter((t) => t.status === "pending")
+    .sort(byEffectiveDueDate);
   const paidExpenses = expenses.filter((t) => t.status === "paid");
-  const unpaidIncomes = incomes.filter((t) => t.status === "pending");
+  const unpaidIncomes = incomes
+    .filter((t) => t.status === "pending")
+    .sort(byEffectiveDueDate);
   const paidIncomes = incomes.filter((t) => t.status === "paid");
 
   const [form, setForm] = useState(() => emptyForm());
@@ -227,6 +241,8 @@ export function FinancePage() {
           />
         </div>
       )}
+
+      {upcoming && <UpcomingDues payables={upcoming.payables} />}
 
       {/* Expenses - Unpaid */}
       {unpaidExpenses.length > 0 && (
@@ -443,6 +459,7 @@ interface TransactionRowProps {
     name: string;
     description?: string;
     amountCents: number;
+    effectiveDueDate: number;
     type: "income" | "expense";
     status: "pending" | "paid";
     isCredit: boolean;
@@ -471,6 +488,7 @@ function TransactionRow({
   const isIncome = tx.type === "income";
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const hasDescription = tx.description && tx.description.trim().length > 0;
+  const due = tx.status === "pending" ? dueLabel(tx.effectiveDueDate) : null;
   const isLongDescription = hasDescription && tx.description!.length > 60;
 
   return (
@@ -518,6 +536,16 @@ function TransactionRow({
           </div>
         )}
         <div className="flex items-center gap-1.5 flex-wrap mt-1">
+          {due && (
+            <span
+              className={cn(
+                "text-xs",
+                due.isOverdue ? "text-status-error" : "text-text-secondary",
+              )}
+            >
+              {due.text}
+            </span>
+          )}
           {tx.category && (
             <span className="text-xs text-text-muted flex items-center gap-1">
               {tx.category.icon && <span>{tx.category.icon}</span>}

@@ -98,7 +98,7 @@ describe("campo envelope no lançamento", () => {
 describe("lista de lançamentos da Visão", () => {
   test("lançamento num envelope mostra a etiqueta com link", () => {
     data["transactions:listByPeriod"] = [
-      tx({ envelope: { _id: "e1", name: "Saída 13/12" }, status: "pending" }),
+      tx({ envelope: { _id: "e1", name: "Saída 13/12" }, status: "pending", effectiveDueDate: Date.UTC(2026, 0, 10, 15) }),
     ];
     const out = inRouter(<FinancePage />);
     expect(out).toContain('href="/envelopes/e1"');
