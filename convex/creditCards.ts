@@ -1,9 +1,33 @@
-import { v, ObjectType } from "convex/values";
+import { ConvexError, v, ObjectType } from "convex/values";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
-import { Id } from "./_generated/dataModel";
+import { Doc, Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
 import { findRenewal, Renewal } from "./transactions";
 import { getOwned, requireUserId } from "./lib/ownership";
+import {
+  getCardSummaryForUser,
+  payInvoiceArgs,
+  payInvoiceWithAmountForUser,
+} from "./invoices";
+
+function checkCardFields(args: {
+  name?: string;
+  closingDay?: number;
+  paymentDay?: number;
+  creditLimitCents?: number | null;
+}): void {
+  if (args.name !== undefined && !args.name.trim())
+    throw new ConvexError("Informe o nome do cartão.");
+  for (const [label, day] of [
+    ["fechamento", args.closingDay],
+    ["vencimento", args.paymentDay],
+  ] as const)
+    if (day !== undefined && (!Number.isInteger(day) || day < 1 || day > 31))
+      throw new ConvexError(`O dia de ${label} precisa ser de 1 a 31.`);
+  const limit = args.creditLimitCents;
+  if (typeof limit === "number" && (!Number.isInteger(limit) || limit <= 0))
+    throw new ConvexError("O limite precisa ser maior que zero.");
+}
 
 export async function listCardsForUser(ctx: QueryCtx, userId: Id<"users">) {
   return await ctx.db
@@ -35,9 +59,10 @@ export async function createCardForUser(
   userId: Id<"users">,
   args: ObjectType<typeof createCardArgs>,
 ) {
+  checkCardFields(args);
   return await ctx.db.insert("creditCards", {
     userId,
-    name: args.name,
+    name: args.name.trim(),
     closingDay: args.closingDay,
     paymentDay: args.paymentDay,
     color: args.color,
@@ -59,7 +84,7 @@ export const updateCardArgs = {
   closingDay: v.optional(v.number()),
   paymentDay: v.optional(v.number()),
   color: v.optional(v.string()),
-  creditLimitCents: v.optional(v.number()),
+  creditLimitCents: v.optional(v.union(v.number(), v.null())),
 };
 
 export async function updateCardForUser(
@@ -68,8 +93,15 @@ export async function updateCardForUser(
   args: ObjectType<typeof updateCardArgs>,
 ) {
   await getOwned(ctx.db, args.id, userId, "Cartão não encontrado");
-  const { id, ...rest } = args;
-  await ctx.db.patch(id, rest);
+  checkCardFields(args);
+  const patch: Partial<Doc<"creditCards">> = {};
+  if (args.name !== undefined) patch.name = args.name.trim();
+  if (args.closingDay !== undefined) patch.closingDay = args.closingDay;
+  if (args.paymentDay !== undefined) patch.paymentDay = args.paymentDay;
+  if (args.color !== undefined) patch.color = args.color;
+  if (args.creditLimitCents !== undefined)
+    patch.creditLimitCents = args.creditLimitCents ?? undefined;
+  await ctx.db.patch(args.id, patch);
 }
 
 export const update = mutation({
@@ -85,7 +117,26 @@ export async function disableCardForUser(
 ) {
   await getOwned(ctx.db, args.id, userId, "Cartão não encontrado");
   await ctx.db.patch(args.id, { isEnabled: false });
+  const { owedCents } = await getCardSummaryForUser(ctx, userId, {
+    cardId: args.id,
+  });
+  return { owedCents };
 }
+
+export async function enableCardForUser(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  args: { id: Id<"creditCards"> },
+) {
+  await getOwned(ctx.db, args.id, userId, "Cartão não encontrado");
+  await ctx.db.patch(args.id, { isEnabled: true });
+}
+
+export const enable = mutation({
+  args: { id: v.id("creditCards") },
+  handler: async (ctx, args) =>
+    await enableCardForUser(ctx, await requireUserId(ctx), args),
+});
 
 export const disable = mutation({
   args: { id: v.id("creditCards") },
@@ -129,32 +180,24 @@ export const listFatura = query({
 export async function payInvoiceForUser(
   ctx: MutationCtx,
   userId: Id<"users">,
-  args: InvoiceArgs,
+  args: ObjectType<typeof payInvoiceArgs>,
 ) {
-  const items = await ctx.db
-    .query("transactions")
-    .withIndex("by_card_period", (q) =>
-      q
-        .eq("creditCardId", args.cardId)
-        .eq("competenceYear", args.year)
-        .eq("competenceMonth", args.month),
-    )
-    .filter((q) => q.eq(q.field("status"), "pending"))
-    .collect();
-
-  const own = items.filter((t) => t.userId === userId);
-  await Promise.all(own.map((t) => ctx.db.patch(t._id, { status: "paid" })));
+  const { settledItems, ...payment } = await payInvoiceWithAmountForUser(
+    ctx,
+    userId,
+    args,
+  );
 
   const renewals: Renewal[] = [];
-  for (const t of own) {
+  for (const t of settledItems) {
     const renewal = await findRenewal(ctx.db, { ...t, status: "paid" });
     if (renewal) renewals.push(renewal);
   }
-  return { count: own.length, renewals };
+  return { ...payment, renewals };
 }
 
 export const payFatura = mutation({
-  args: invoiceArgs,
+  args: payInvoiceArgs,
   handler: async (ctx, args) =>
     await payInvoiceForUser(ctx, await requireUserId(ctx), args),
 });
