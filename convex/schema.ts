@@ -127,6 +127,9 @@ const applicationTables = {
     isRecurring: v.boolean(),
     isSubscription: v.optional(v.boolean()),
     recurringGroupId: v.optional(v.string()),
+    recurringRuleId: v.optional(v.id("recurringRules")),
+    isRuleOverride: v.optional(v.boolean()),
+    dueDate: v.optional(v.number()),
     includeInStats: v.boolean(),
     competenceMonth: v.number(),
     competenceYear: v.number(),
@@ -141,6 +144,12 @@ const applicationTables = {
     ])
     .index("by_user_contact_status", ["userId", "contactId", "status"])
     .index("by_recurring_group", ["recurringGroupId"])
+    .index("by_recurring_rule_period", [
+      "recurringRuleId",
+      "competenceYear",
+      "competenceMonth",
+    ])
+    .index("by_status_due", ["status", "dueDate"])
     .index("by_installment_group", ["installmentGroupId"])
     .index("by_envelope", ["envelopeId"])
     .index("by_card_period", [
@@ -148,6 +157,59 @@ const applicationTables = {
       "competenceYear",
       "competenceMonth",
     ]),
+
+  recurringRules: defineTable({
+    userId: v.id("users"),
+    type: v.union(v.literal("income"), v.literal("expense")),
+    name: v.string(),
+    description: v.optional(v.string()),
+    amountCents: v.number(),
+    categoryId: v.optional(v.id("categories")),
+    contactId: v.optional(v.id("contacts")),
+    creditCardId: v.optional(v.id("creditCards")),
+    isSubscription: v.boolean(),
+    includeInStats: v.boolean(),
+    dueDay: v.number(),
+    startMonth: v.number(),
+    startYear: v.number(),
+    endMonth: v.optional(v.number()),
+    endYear: v.optional(v.number()),
+    status: v.union(
+      v.literal("active"),
+      v.literal("paused"),
+      v.literal("cancelled"),
+    ),
+    legacyGroupId: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user_status", ["userId", "status"])
+    .index("by_status", ["status"])
+    .index("by_legacy_group", ["legacyGroupId"]),
+
+  recurringRuleChanges: defineTable({
+    userId: v.id("users"),
+    ruleId: v.id("recurringRules"),
+    field: v.string(),
+    before: v.optional(v.string()),
+    after: v.optional(v.string()),
+    fromMonth: v.number(),
+    fromYear: v.number(),
+    createdAt: v.number(),
+  }).index("by_rule", ["ruleId"]),
+
+  invoicePayments: defineTable({
+    userId: v.id("users"),
+    creditCardId: v.id("creditCards"),
+    month: v.number(),
+    year: v.number(),
+    amountCents: v.number(),
+    paidAt: v.number(),
+    settledIds: v.array(v.id("transactions")),
+    createdAt: v.number(),
+  })
+    .index("by_card_period", ["creditCardId", "year", "month"])
+    .index("by_user_period", ["userId", "year", "month"]),
 
   envelopeTypes: defineTable({
     userId: v.id("users"),
