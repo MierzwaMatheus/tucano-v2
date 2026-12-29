@@ -59,6 +59,7 @@ import type * as patrimonio_types from "../patrimonio/types.js";
 import type * as patrimonio_wishes from "../patrimonio/wishes.js";
 import type * as productCatalog from "../productCatalog.js";
 import type * as recurring from "../recurring.js";
+import type * as recurringMigration from "../recurringMigration.js";
 import type * as router from "../router.js";
 import type * as shoppingItems from "../shoppingItems.js";
 import type * as shoppingLists from "../shoppingLists.js";
@@ -129,6 +130,7 @@ declare const fullApi: ApiFromModules<{
   "patrimonio/wishes": typeof patrimonio_wishes;
   productCatalog: typeof productCatalog;
   recurring: typeof recurring;
+  recurringMigration: typeof recurringMigration;
   router: typeof router;
   shoppingItems: typeof shoppingItems;
   shoppingLists: typeof shoppingLists;
