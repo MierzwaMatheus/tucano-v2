@@ -2,7 +2,8 @@ import { v } from "convex/values";
 import { query, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "./lib/currentUser";
 import { Id } from "./_generated/dataModel";
-import { monthTotals } from "./lib/monthTotals";
+import { partialPaidInMonthForUser } from "./invoices";
+import { monthTotals, withPartialPayments } from "./lib/monthTotals";
 import { addMonths } from "./lib/period";
 
 /**
@@ -182,7 +183,12 @@ export async function getDashboardDataForUser(
   ]);
   const currentMonthTxs = txsByMonth[0];
   const currentMonthLists = listsByMonth[0];
-  const totalsByMonth = txsByMonth.map((txs) => monthTotals(txs));
+  const partialByMonth = await Promise.all(
+    periods.map((p) => partialPaidInMonthForUser(ctx, userId, p)),
+  );
+  const totalsByMonth = txsByMonth.map((txs, i) =>
+    withPartialPayments(monthTotals(txs), partialByMonth[i]),
+  );
   const current = totalsByMonth[0];
 
   const previousTotals = totalsByMonth

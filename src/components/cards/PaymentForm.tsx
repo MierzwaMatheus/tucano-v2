@@ -6,11 +6,10 @@ import { formatBRL, fromCents, parseBRL } from "../../lib/currency";
 import { fromDateInput, todayInput } from "../../lib/envelopes";
 import { InvoiceDetail, invoiceErrorMessage } from "../../lib/invoices";
 import { INPUT_CLASS, MoneyField } from "../patrimonio/pots/MoneyField";
-import type { Renewal } from "../RenewRecurringDialog";
 
 interface Props {
   invoice: InvoiceDetail;
-  onPaid: (renewals: Renewal[]) => void;
+  onPaid: () => void;
 }
 
 export function PaymentForm({ invoice, onPaid }: Props): JSX.Element {
@@ -33,14 +32,14 @@ export function PaymentForm({ invoice, onPaid }: Props): JSX.Element {
     setError(null);
     setIsSaving(true);
     try {
-      const result = await pay({
+      await pay({
         cardId: invoice.card._id,
         month: invoice.month,
         year: invoice.year,
         amountCents,
         paidAt: fromDateInput(date),
       });
-      onPaid(result.renewals);
+      onPaid();
     } catch (e) {
       setError(invoiceErrorMessage(e));
       setIsSaving(false);

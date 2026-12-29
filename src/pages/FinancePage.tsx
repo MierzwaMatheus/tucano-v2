@@ -11,6 +11,7 @@ import {
   RefreshCw,
   BadgeCheck,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Pencil,
   User,
@@ -32,10 +33,6 @@ import { MONTHS } from "../lib/dates";
 import { MonthNavigator } from "../components/MonthNavigator";
 import { CategorySelect } from "../components/CategorySelect";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import {
-  RenewRecurringDialog,
-  Renewal,
-} from "../components/RenewRecurringDialog";
 import { TransactionForm } from "../components/TransactionForm";
 import { SummaryCard } from "../components/SummaryCard";
 import {
@@ -71,7 +68,6 @@ export function FinancePage() {
     id: Id<"transactions">;
     hasGroup: boolean;
   } | null>(null);
-  const [renewal, setRenewal] = useState<Renewal | null>(null);
   const [deleteMode, setDeleteMode] = useState<"single" | "thisAndFuture">(
     "single",
   );
@@ -122,8 +118,7 @@ export function FinancePage() {
   );
 
   async function handleToggle(id: Id<"transactions">) {
-    const result = await toggleStatus({ id });
-    if (result?.renewal) setRenewal(result.renewal);
+    await toggleStatus({ id });
   }
 
   function toggleSection(section: keyof typeof expandedSections) {
@@ -181,6 +176,17 @@ export function FinancePage() {
           {ACTIONS.ADD}
         </button>
       </div>
+
+      <Link
+        to="/recurring"
+        className="flex items-center justify-between bg-surface-card rounded-card border border-border-subtle shadow-card px-4 py-3 mb-5 hover:bg-surface-elevated transition-colors"
+      >
+        <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
+          <RefreshCw size={16} className="text-accent" />
+          Assinaturas e contas fixas
+        </span>
+        <ChevronRight size={16} className="text-text-muted" />
+      </Link>
 
       <OpenEnvelopesStrip envelopes={openEnvelopes} />
 
@@ -359,13 +365,6 @@ export function FinancePage() {
         >
           <EnvelopeForm onSaved={() => setShowNewEnvelope(false)} />
         </ResponsiveModal>
-      )}
-
-      {renewal && (
-        <RenewRecurringDialog
-          renewal={renewal}
-          onDone={() => setRenewal(null)}
-        />
       )}
 
       {showAdd && (

@@ -13,19 +13,17 @@ import {
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ResponsiveModal } from "../FloatingActionButton";
 import { MonthNavigator } from "../MonthNavigator";
-import type { Renewal } from "../RenewRecurringDialog";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { PaymentForm } from "./PaymentForm";
 
 interface Props {
   card: CardSummary;
-  onRenewals: (renewals: Renewal[]) => void;
 }
 
 type InvoiceItem = InvoiceDetail["items"][number];
 type InvoicePayment = InvoiceDetail["payments"][number];
 
-export function InvoicePanel({ card, onRenewals }: Props): JSX.Element {
+export function InvoicePanel({ card }: Props): JSX.Element {
   const [period, setPeriod] = useState({
     month: card.focus.month,
     year: card.focus.year,
@@ -96,10 +94,7 @@ export function InvoicePanel({ card, onRenewals }: Props): JSX.Element {
         >
           <PaymentForm
             invoice={invoice}
-            onPaid={(renewals) => {
-              setIsPaying(false);
-              onRenewals(renewals);
-            }}
+            onPaid={() => setIsPaying(false)}
           />
         </ResponsiveModal>
       )}
@@ -147,6 +142,49 @@ function InvoiceTotals({ invoice, onPay }: TotalsProps): JSX.Element {
         >
           Pagar fatura
         </button>
+      )}
+      {invoice.isCoveredByRefund && <SettleWithRefund invoice={invoice} />}
+    </div>
+  );
+}
+
+function SettleWithRefund({
+  invoice,
+}: {
+  invoice: InvoiceDetail;
+}): JSX.Element {
+  const pay = useMutation(api.creditCards.payFatura);
+  const [error, setError] = useState<string | null>(null);
+
+  async function settle(): Promise<void> {
+    setError(null);
+    try {
+      await pay({
+        cardId: invoice.card._id,
+        month: invoice.month,
+        year: invoice.year,
+      });
+    } catch (e) {
+      setError(invoiceErrorMessage(e));
+    }
+  }
+
+  return (
+    <div className="mt-4">
+      <p className="text-sm text-text-secondary mb-2">
+        Não falta pagar nada, mas ainda há lançamentos pendentes.
+      </p>
+      <button
+        type="button"
+        onClick={() => void settle()}
+        className="w-full py-3 border border-border text-text-primary rounded-button font-semibold hover:bg-surface-elevated transition-colors"
+      >
+        Marcar tudo como pago
+      </button>
+      {error && (
+        <p role="alert" className="text-sm text-status-error mt-2">
+          {error}
+        </p>
       )}
     </div>
   );

@@ -2,7 +2,6 @@ import { ConvexError, v, ObjectType } from "convex/values";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
-import { findRenewal, Renewal } from "./transactions";
 import { getOwned, requireUserId } from "./lib/ownership";
 import {
   getCardSummaryForUser,
@@ -149,18 +148,7 @@ export async function payInvoiceForUser(
   userId: Id<"users">,
   args: ObjectType<typeof payInvoiceArgs>,
 ) {
-  const { settledItems, ...payment } = await payInvoiceWithAmountForUser(
-    ctx,
-    userId,
-    args,
-  );
-
-  const renewals: Renewal[] = [];
-  for (const t of settledItems) {
-    const renewal = await findRenewal(ctx.db, { ...t, status: "paid" });
-    if (renewal) renewals.push(renewal);
-  }
-  return { ...payment, renewals };
+  return await payInvoiceWithAmountForUser(ctx, userId, args);
 }
 
 export const payFatura = mutation({

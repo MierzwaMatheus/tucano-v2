@@ -36,3 +36,15 @@ export function monthTotals(entries: Entry[]): MonthTotals {
     forecast: received + toReceive - paid - pending,
   };
 }
+
+export function withPartialPayments(
+  totals: MonthTotals,
+  partialCents: number,
+): MonthTotals {
+  return {
+    ...totals,
+    paid: totals.paid + partialCents,
+    pending: totals.pending - partialCents,
+    balance: totals.balance - partialCents,
+  };
+}

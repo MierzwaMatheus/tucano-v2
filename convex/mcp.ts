@@ -10,6 +10,7 @@ import { potTools } from "./mcpPatrimonio/pots";
 import { gameTools } from "./mcpPatrimonio/game";
 import { reviewTools } from "./mcpPatrimonio/review";
 import { fortressTools } from "./mcpPatrimonio/fortress";
+import { recurringTools } from "./mcpRecurring/tools";
 import { ENVELOPE_RULE, envelopeTools } from "./mcpEnvelopes/tools";
 
 const month = v.optional(v.string());
@@ -26,7 +27,7 @@ const INSTRUCTIONS = `Tucano: finanças pessoais e listas de compras do usuário
 Como o app se comporta:
 - Status padrão de um lançamento: pago se for à vista com data até hoje; pendente se for no cartão ou no futuro. "paid" força.
 - Parcelado: o valor informado é o TOTAL, dividido entre os meses. "12x de 100" = amount 1200 com installments 12.
-- Recorrente: cria 12 meses com o mesmo valor. Ao pagar a última ocorrência, o resultado traz "renewal": pergunte se o usuário quer renovar e só então use renew_recurring.
+- Recorrente (assinatura, conta fixa ou receita mensal): é um cadastro que lança um mês de cada vez, sempre com 12 meses à frente, até ser pausado, cancelado ou chegar ao fim. Não existe renovação. Reajuste ou troca de cartão: update_recurring, que vale de um mês em diante (padrão: mês atual). Só um mês diferente: edit_transaction. Mês já pago nunca muda.
 - Cartão: compra no dia do fechamento ou depois cai na fatura do mês seguinte. Um lançamento pode não estar no mês atual: procure com "month".
 - Fatura: o mês dela é o do fechamento. Pagamento parcial não quita lançamento nenhum; receita no cartão é estorno e abate do total. Compra lançada depois da fatura paga reabre só a diferença.
 - Vencimento (dueDate): opcional à vista; no cartão é sempre o da fatura. Trocar data ou cartão em edit_transaction recalcula o mês e o vencimento; em parcela ou recorrência, data e cartão não mudam em um mês só.
@@ -46,7 +47,7 @@ Patrimônio (sala de espera, potes e jogo):
 - XP do herói nunca cai, e o construído da fortaleza também não.
 - Confirme com o usuário ANTES de: retirada, concluir meta e abrir baú com pergaminho. Não invente valor, pote nem gatilho: pergunte o que faltar.
 
-Confirme com o usuário ANTES de: apagar qualquer coisa, pagar fatura, desfazer pagamento de fatura, concluir ou reabrir lista, desativar cartão, categoria ou contato, e lançamentos em lote vindos de arquivo, foto ou extrato (mostre a tabela primeiro). Não invente valor, cartão nem categoria: pergunte o que faltar. Depois de gravar, diga em uma linha o que foi gravado.`;
+Confirme com o usuário ANTES de: apagar qualquer coisa, pagar fatura, desfazer pagamento de fatura, concluir ou reabrir lista, desativar cartão, categoria ou contato, pausar ou cancelar recorrência, e lançamentos em lote vindos de arquivo, foto ou extrato (mostre a tabela primeiro). Não invente valor, cartão nem categoria: pergunte o que faltar. Depois de gravar, diga em uma linha o que foi gravado.`;
 
 export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
   name: "tucano",
@@ -230,7 +231,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     add_transaction: tool({
       title: "Lançar gasto ou receita",
       description:
-        `Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (12 meses). dueDate é o vencimento de conta fora do cartão. envelope (id ou nome) põe o lançamento num envelope; recorrente não entra em envelope. ${ENVELOPE_RULE}`,
+        `Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (recurring: cria o cadastro, que segue sozinho todo mês). dueDate é o vencimento de conta fora do cartão. envelope (id ou nome) põe o lançamento num envelope; recorrente não entra em envelope. ${ENVELOPE_RULE}`,
       args: {
         type: entryType,
         name: v.string(),
@@ -285,7 +286,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     set_transaction_paid: tool({
       title: "Marcar como pago ou pendente",
       description:
-        'Marca um lançamento como pago (paid true) ou volta para pendente. Se trouxer "renewal", pergunte sobre renovar.',
+        'Marca um lançamento como pago (paid true) ou volta para pendente.',
       args: { transaction: v.string(), month, paid: v.boolean() },
       annotations: { ...write, idempotentHint: true },
       scope: WRITE,
@@ -295,23 +296,10 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
           ...args,
         }),
     }),
-    renew_recurring: tool({
-      title: "Renovar recorrência",
-      description:
-        "Cria mais 12 meses iguais (pendentes) a partir da última ocorrência de uma recorrência. Só com o ok do usuário.",
-      args: { transaction: v.string(), month },
-      annotations: write,
-      scope: WRITE,
-      handler: async (ctx, args, user) =>
-        ctx.runMutation(internal.mcpTools.renewRecurring, {
-          userId: user.userId,
-          ...args,
-        }),
-    }),
     delete_transaction: tool({
       title: "Apagar lançamento",
       description:
-        "Apaga um lançamento; includeFuture apaga também as próximas ocorrências da recorrência ou parcelas. Confirme antes.",
+        "Apaga um lançamento. Com includeFuture: parcelado perde também as próximas parcelas; recorrente é cancelado a partir daquele mês (os meses já pagos ficam). Sem includeFuture, só aquele mês sai e não volta. Confirme antes.",
       args: {
         transaction: v.string(),
         month,
@@ -597,6 +585,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     ...reviewTools,
     ...fortressTools,
     ...envelopeTools,
+    ...recurringTools,
   },
 });
 

@@ -11,7 +11,6 @@ import {
   normalizePixKey,
 } from "../lib/pix";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { RenewRecurringDialog, Renewal } from "./RenewRecurringDialog";
 import { ResponsiveModal } from "./FloatingActionButton";
 
 interface Props {
@@ -36,7 +35,6 @@ export function PixPayModal({ contact, expenses, onClose }: Props) {
   const [qrUrl, setQrUrl] = useState("");
   const [copied, setCopied] = useState(false);
   const [confirmPaid, setConfirmPaid] = useState(false);
-  const [renewals, setRenewals] = useState<Renewal[]>([]);
   const markManyPaid = useMutation(api.transactions.markManyPaid);
 
   const selectedList = expenses.filter((t) => selected.has(t._id));
@@ -104,10 +102,9 @@ export function PixPayModal({ contact, expenses, onClose }: Props) {
   }
 
   async function handlePaid() {
-    const result = await markManyPaid({ ids: selectedList.map((t) => t._id) });
+    await markManyPaid({ ids: selectedList.map((t) => t._id) });
     setConfirmPaid(false);
-    if (result.renewals.length > 0) setRenewals(result.renewals);
-    else onClose();
+    onClose();
   }
 
   return (
@@ -227,18 +224,6 @@ export function PixPayModal({ contact, expenses, onClose }: Props) {
           Paguei
         </button>
       </div>
-
-      {renewals.length > 0 && (
-        <RenewRecurringDialog
-          key={renewals[0].id}
-          renewal={renewals[0]}
-          onDone={() => {
-            const rest = renewals.slice(1);
-            setRenewals(rest);
-            if (rest.length === 0) onClose();
-          }}
-        />
-      )}
 
       {confirmPaid && (
         <ConfirmDialog

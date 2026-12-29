@@ -2,7 +2,6 @@ import { ConvexError, v, ObjectType } from "convex/values";
 import {
   mutation,
   query,
-  DatabaseReader,
   MutationCtx,
   QueryCtx,
 } from "./_generated/server";
@@ -10,52 +9,24 @@ import { Doc, Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
 import { assertEnvelopeForNewTransaction } from "./envelopes";
-import { monthTotals, MonthTotals } from "./lib/monthTotals";
+import { partialPaidInMonthForUser } from "./invoices";
+import {
+  monthTotals,
+  MonthTotals,
+  withPartialPayments,
+} from "./lib/monthTotals";
 import { formatDate, partsInSaoPaulo, Period } from "./lib/mcpHelpers";
 import {
   addMonths,
   competenceFor,
   dateInPeriod,
   invoiceDueDate,
+  periodIndex,
 } from "./lib/period";
+import { createRuleForUser, deleteOccurrenceForUser } from "./recurring";
 
 export function generateId(): string {
   return Math.random().toString(36).substring(2) + Date.now().toString(36);
-}
-
-export const RENEWAL_MONTHS = 12;
-
-export interface Renewal {
-  id: Doc<"transactions">["_id"];
-  name: string;
-  month: number;
-  year: number;
-}
-
-/**
- * Se `tx` é a última ocorrência de uma recorrência mensal, devolve o que o app
- * precisa para oferecer a renovação. Parcelas (installmentGroupId) não renovam.
- */
-export async function findRenewal(
-  db: DatabaseReader,
-  tx: Doc<"transactions">,
-): Promise<Renewal | null> {
-  const groupId = tx.recurringGroupId;
-  if (!groupId || tx.installmentGroupId) return null;
-  const siblings = await db
-    .query("transactions")
-    .withIndex("by_recurring_group", (q) => q.eq("recurringGroupId", groupId))
-    .collect();
-  const key = (t: Doc<"transactions">) =>
-    t.competenceYear * 12 + t.competenceMonth;
-  const last = siblings.reduce((a, b) => (key(b) > key(a) ? b : a), tx);
-  if (last._id !== tx._id) return null;
-  return {
-    id: tx._id,
-    name: tx.name,
-    month: tx.competenceMonth,
-    year: tx.competenceYear,
-  };
 }
 
 const periodArgs = { month: v.number(), year: v.number() };
@@ -120,7 +91,10 @@ export async function summarizeForUser(
         .eq("competenceMonth", args.month),
     )
     .collect();
-  return monthTotals(txs);
+  return withPartialPayments(
+    monthTotals(txs),
+    await partialPaidInMonthForUser(ctx, userId, args),
+  );
 }
 
 export const summarize = query({
@@ -233,41 +207,34 @@ export async function addTransactionForUser(
   }
 
   if (args.isRecurring) {
-    const groupId = generateId();
-    let m = competenceMonth;
-    let y = competenceYear;
-    const inserts = [];
-    for (let i = 0; i < 12; i++) {
-      inserts.push(
-        ctx.db.insert("transactions", {
-          userId,
-          type: args.type,
-          name: args.name,
-          description: args.description,
-          amountCents: args.amountCents,
-          date: args.date,
-          categoryId: args.categoryId,
-          status: i === 0 ? args.status : "pending",
-          isCredit: args.isCredit,
-          creditCardId: args.creditCardId,
-          contactId: args.contactId,
-          isRecurring: true,
-          isSubscription: args.isSubscription,
-          recurringGroupId: groupId,
-          includeInStats: args.includeInStats,
-          competenceMonth: m,
-          competenceYear: y,
-          createdAt: Date.now(),
-        }),
-      );
-      m++;
-      if (m > 12) {
-        m = 1;
-        y++;
-      }
-    }
-    await Promise.all(inserts);
-    return groupId;
+    const { year, month, day } = partsInSaoPaulo(args.date);
+    const shift =
+      periodIndex(firstPeriod) -
+      periodIndex(competenceFor(args.date, card?.closingDay));
+    return await createRuleForUser(
+      ctx,
+      userId,
+      {
+        type: args.type,
+        name: args.name,
+        description: args.description,
+        amountCents: args.amountCents,
+        date:
+          shift === 0
+            ? args.date
+            : dateInPeriod(addMonths({ year, month }, shift), day),
+        dueDay:
+          card || args.dueDate === undefined
+            ? undefined
+            : partsInSaoPaulo(args.dueDate).day,
+        categoryId: args.categoryId,
+        contactId: args.contactId,
+        creditCardId: args.isCredit ? args.creditCardId : undefined,
+        isSubscription: args.isSubscription,
+        includeInStats: args.includeInStats,
+      },
+      args.status,
+    );
   }
 
   const installments = args.installments ?? 1;
@@ -325,68 +292,12 @@ export async function toggleStatusForUser(
 
   const nextStatus = tx.status === "paid" ? "pending" : "paid";
   await ctx.db.patch(args.id, { status: nextStatus });
-
-  return {
-    renewal: nextStatus === "paid" ? await findRenewal(ctx.db, tx) : null,
-  };
 }
 
 export const toggleStatus = mutation({
   args: { id: v.id("transactions") },
   handler: async (ctx, args) =>
     await toggleStatusForUser(ctx, await requireUserId(ctx), args),
-});
-
-export async function renewRecurringForUser(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  args: { id: Id<"transactions"> },
-) {
-  const tx = await getOwned(
-    ctx.db,
-    args.id,
-    userId,
-    "Transação não encontrada",
-  );
-  if (!(await findRenewal(ctx.db, tx)))
-    throw new Error("Esta recorrência não está no último mês");
-
-  let month = tx.competenceMonth;
-  let year = tx.competenceYear;
-  for (let i = 0; i < RENEWAL_MONTHS; i++) {
-    month++;
-    if (month > 12) {
-      month = 1;
-      year++;
-    }
-    await ctx.db.insert("transactions", {
-      userId,
-      type: tx.type,
-      name: tx.name,
-      description: tx.description,
-      amountCents: tx.amountCents,
-      date: tx.date,
-      categoryId: tx.categoryId,
-      status: "pending",
-      isCredit: tx.isCredit,
-      creditCardId: tx.creditCardId,
-      contactId: tx.contactId,
-      isRecurring: true,
-      isSubscription: tx.isSubscription,
-      recurringGroupId: tx.recurringGroupId,
-      includeInStats: tx.includeInStats,
-      competenceMonth: month,
-      competenceYear: year,
-      createdAt: Date.now(),
-    });
-  }
-  return { created: RENEWAL_MONTHS, untilMonth: month, untilYear: year };
-}
-
-export const renewRecurring = mutation({
-  args: { id: v.id("transactions") },
-  handler: async (ctx, args) =>
-    await renewRecurringForUser(ctx, await requireUserId(ctx), args),
 });
 
 export const editTransactionArgs = {
@@ -535,7 +446,7 @@ export const markManyPaid = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
 
-    const txs = await Promise.all(
+    await Promise.all(
       args.ids.map((id) =>
         getOwned(ctx.db, id, userId, "Transação não encontrada"),
       ),
@@ -544,13 +455,7 @@ export const markManyPaid = mutation({
       args.ids.map((id) => ctx.db.patch(id, { status: "paid" })),
     );
 
-    const renewals: Renewal[] = [];
-    for (const tx of txs) {
-      if (tx.status === "paid") continue;
-      const renewal = await findRenewal(ctx.db, { ...tx, status: "paid" });
-      if (renewal) renewals.push(renewal);
-    }
-    return { count: args.ids.length, renewals };
+    return { count: args.ids.length };
   },
 });
 
@@ -570,6 +475,15 @@ export async function deleteTransactionForUser(
     userId,
     "Transação não encontrada",
   );
+
+  if (tx.recurringRuleId)
+    return await deleteOccurrenceForUser(
+      ctx,
+      userId,
+      tx,
+      tx.recurringRuleId,
+      args.mode,
+    );
 
   if (
     args.mode === "single" ||

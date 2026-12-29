@@ -12,10 +12,6 @@ import {
   FloatingActionButton,
   ResponsiveModal,
 } from "../components/FloatingActionButton";
-import {
-  RenewRecurringDialog,
-  Renewal,
-} from "../components/RenewRecurringDialog";
 import { formatBRL } from "../lib/currency";
 import { CardSummary, invoiceErrorMessage, pluralize } from "../lib/invoices";
 import { cn } from "../lib/utils";
@@ -40,7 +36,6 @@ function CardsView(): JSX.Element {
   const [isCreating, setIsCreating] = useState(false);
   const [editTarget, setEditTarget] = useState<CardSummary | null>(null);
   const [disableTarget, setDisableTarget] = useState<CardSummary | null>(null);
-  const [renewals, setRenewals] = useState<Renewal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -137,7 +132,7 @@ function CardsView(): JSX.Element {
                 key={selected._id}
                 message="Não deu para carregar a fatura."
               >
-                <InvoicePanel card={selected} onRenewals={setRenewals} />
+                <InvoicePanel card={selected} />
               </CardsErrorBoundary>
             </div>
           )}
@@ -207,14 +202,6 @@ function CardsView(): JSX.Element {
         >
           <CardForm card={editTarget} onDone={() => setEditTarget(null)} />
         </ResponsiveModal>
-      )}
-
-      {renewals.length > 0 && (
-        <RenewRecurringDialog
-          key={renewals[0].id}
-          renewal={renewals[0]}
-          onDone={() => setRenewals(renewals.slice(1))}
-        />
       )}
 
       {disableTarget && (

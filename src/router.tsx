@@ -13,6 +13,7 @@ import { ConnectAiPage } from "./pages/ConnectAiPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { EnvelopePage } from "./pages/EnvelopePage";
 import { EnvelopeTypesPage } from "./pages/EnvelopeTypesPage";
+import { RecurringPage } from "./pages/RecurringPage";
 
 export const router = createBrowserRouter([
   {
@@ -46,6 +47,10 @@ export const router = createBrowserRouter([
       {
         path: "dashboard",
         element: <DashboardPage />,
+      },
+      {
+        path: "recurring",
+        element: <RecurringPage />,
       },
       {
         path: "envelopes/:envelopeId",

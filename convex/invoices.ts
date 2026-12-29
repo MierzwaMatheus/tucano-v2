@@ -44,6 +44,7 @@ export interface InvoiceSummary extends Period {
   status: InvoiceStatus;
   isOverdue: boolean;
   itemCount: number;
+  isCoveredByRefund: boolean;
 }
 
 export function signedCents(
@@ -126,6 +127,7 @@ function summarizeInvoice(
     status,
     isOverdue: remainingCents > 0 && today > formatDate(dueDate),
     itemCount: items.length,
+    isCoveredByRefund: remainingCents === 0 && pendingOf(items).length > 0,
   };
 }
 
@@ -353,11 +355,16 @@ export async function payInvoiceWithAmountForUser(
   const card = await ownedCard(ctx, userId, args.cardId);
   const ledger = await invoiceLedger(ctx, card, args);
   const remainingCents = remainingOf(ledger);
-  if (remainingCents === 0)
+  const isCoveredByRefund =
+    remainingCents === 0 && pendingOf(ledger.items).length > 0;
+  if (remainingCents === 0 && !isCoveredByRefund)
     throw new ConvexError("Esta fatura não tem nada a pagar.");
 
   const amountCents = args.amountCents ?? remainingCents;
-  if (!Number.isInteger(amountCents) || amountCents <= 0)
+  if (!Number.isInteger(amountCents) ||
+    amountCents < 0 ||
+    (amountCents === 0 && !isCoveredByRefund)
+  )
     throw new ConvexError("O valor do pagamento precisa ser maior que zero.");
   if (amountCents > remainingCents)
     throw new ConvexError(
@@ -391,7 +398,6 @@ export async function payInvoiceWithAmountForUser(
     settled,
     count: settledItems.length,
     remainingCents: remainingCents - amountCents,
-    settledItems,
   };
 }
 
