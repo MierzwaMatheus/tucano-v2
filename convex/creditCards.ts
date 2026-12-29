@@ -144,39 +144,6 @@ export const disable = mutation({
     await disableCardForUser(ctx, await requireUserId(ctx), args),
 });
 
-const invoiceArgs = {
-  cardId: v.id("creditCards"),
-  month: v.number(),
-  year: v.number(),
-};
-type InvoiceArgs = ObjectType<typeof invoiceArgs>;
-
-export async function listInvoiceForUser(
-  ctx: QueryCtx,
-  userId: Id<"users">,
-  args: InvoiceArgs,
-) {
-  const items = await ctx.db
-    .query("transactions")
-    .withIndex("by_card_period", (q) =>
-      q
-        .eq("creditCardId", args.cardId)
-        .eq("competenceYear", args.year)
-        .eq("competenceMonth", args.month),
-    )
-    .collect();
-  return items.filter((t) => t.userId === userId);
-}
-
-export const listFatura = query({
-  args: invoiceArgs,
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return [];
-    return await listInvoiceForUser(ctx, userId, args);
-  },
-});
-
 export async function payInvoiceForUser(
   ctx: MutationCtx,
   userId: Id<"users">,
