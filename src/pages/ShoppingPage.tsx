@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { Id } from "../../convex/_generated/dataModel";
+import { Doc, Id } from "../../convex/_generated/dataModel";
 import {
   Plus,
   ShoppingCart,
@@ -26,6 +26,7 @@ import {
 } from "../lib/ui-strings";
 import { Modal } from "../components/Modal";
 import { CategorySelect } from "../components/CategorySelect";
+import { CompleteListForm } from "../components/CompleteListForm";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   useMonetaryInput,
@@ -60,9 +61,10 @@ function ListsOverview({
   const lists = useQuery(api.shoppingLists.list) ?? [];
   const createList = useMutation(api.shoppingLists.create);
   const removeList = useMutation(api.shoppingLists.remove);
-  const completeList = useMutation(api.shoppingLists.complete);
 
   const [showCreate, setShowCreate] = useState(false);
+  const [completeTarget, setCompleteTarget] =
+    useState<Doc<"shoppingLists"> | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Id<"shoppingLists"> | null>(
     null,
   );
@@ -213,7 +215,7 @@ function ListsOverview({
                 <div className="px-4 pb-3 flex justify-end gap-3">
                   {list.status === "active" && (
                     <button
-                      onClick={() => completeList({ id: list._id })}
+                      onClick={() => setCompleteTarget(list)}
                       className="text-xs text-accent hover:text-accent-hover flex items-center gap-1 transition-colors"
                     >
                       <CheckCircle2 size={13} />
@@ -332,6 +334,19 @@ function ListsOverview({
         </ResponsiveModal>
       )}
 
+      {completeTarget && (
+        <ResponsiveModal
+          title={SHOPPING_LABELS.COMPLETE_LIST}
+          onClose={() => setCompleteTarget(null)}
+          isOpen
+        >
+          <CompleteListForm
+            list={completeTarget}
+            onDone={() => setCompleteTarget(null)}
+          />
+        </ResponsiveModal>
+      )}
+
       {deleteTarget && (
         <ConfirmDialog
           title="Excluir lista?"
@@ -361,11 +376,11 @@ function ListDetail({
   const togglePurchased = useMutation(api.shoppingItems.togglePurchased);
   const updateItem = useMutation(api.shoppingItems.updateItem);
   const deleteItem = useMutation(api.shoppingItems.deleteItem);
-  const completeList = useMutation(api.shoppingLists.complete);
   const catalogResults = useQuery(api.productCatalog.search, { term: "" });
   const categories = useQuery(api.categories.list, { type: "shopping" }) ?? [];
 
   const [showAdd, setShowAdd] = useState(false);
+  const [showComplete, setShowComplete] = useState(false);
   const [editingItem, setEditingItem] = useState<(typeof items)[0] | null>(
     null,
   );
@@ -520,7 +535,7 @@ function ListDetail({
 
       {list.status === "active" && (
         <button
-          onClick={() => completeList({ id: list._id })}
+          onClick={() => setShowComplete(true)}
           className="w-full py-3 bg-accent text-surface-page rounded-button font-semibold hover:bg-accent-hover transition-colors mb-4"
         >
           <CheckCircle2 size={18} className="inline mr-2" />
@@ -605,6 +620,19 @@ function ListDetail({
         onClick={() => setShowAdd(true)}
         ariaLabel="Adicionar item"
       />
+
+      {showComplete && (
+        <ResponsiveModal
+          title={SHOPPING_LABELS.COMPLETE_LIST}
+          onClose={() => setShowComplete(false)}
+          isOpen
+        >
+          <CompleteListForm
+            list={list}
+            onDone={() => setShowComplete(false)}
+          />
+        </ResponsiveModal>
+      )}
 
       {showAdd && (
         <ResponsiveModal
