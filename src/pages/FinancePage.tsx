@@ -11,6 +11,7 @@ import {
   RefreshCw,
   BadgeCheck,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Pencil,
   User,
@@ -275,6 +276,17 @@ export function FinancePage() {
           {ACTIONS.ADD}
         </button>
       </div>
+
+      <Link
+        to="/recurring"
+        className="flex items-center justify-between bg-surface-card rounded-card border border-border-subtle shadow-card px-4 py-3 mb-5 hover:bg-surface-elevated transition-colors"
+      >
+        <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
+          <RefreshCw size={16} className="text-accent" />
+          Assinaturas e contas fixas
+        </span>
+        <ChevronRight size={16} className="text-text-muted" />
+      </Link>
 
       <OpenEnvelopesStrip envelopes={openEnvelopes} />
 

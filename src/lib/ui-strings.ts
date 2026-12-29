@@ -32,7 +32,7 @@ export const FORM_LABELS = {
   CREDIT_CARD: "Cartão de crédito",
   SELECT_CARD: "Selecionar cartão",
   INSTALLMENTS: "Parcelas",
-  RECURRING: "Recorrente mensal (12 meses)",
+  RECURRING: "Repete todo mês",
   INCLUDE_IN_STATS: "Incluir no resumo",
   IS_SUBSCRIPTION: "É assinatura?",
   BRAND: "Marca (opcional)",

@@ -71,7 +71,7 @@ export default function App() {
     pathTab === "contacts" ||
     pathTab === "envelope-types"
       ? "settings"
-      : pathTab === "envelopes"
+      : pathTab === "envelopes" || pathTab === "recurring"
         ? "finance"
         : pathTab || "finance"
   ) as Tab;
