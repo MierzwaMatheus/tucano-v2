@@ -3,7 +3,8 @@
 import { convexTest } from "convex-test";
 import { expect, test, describe } from "vitest";
 import schema from "../../convex/schema";
-import { generateId, getCompetence } from "../../convex/transactions";
+import { generateId } from "../../convex/transactions";
+import { competenceFor } from "../../convex/lib/period";
 
 const modules = import.meta.glob("../../convex/**/*.ts");
 
@@ -30,86 +31,86 @@ describe("transactions - helper functions", () => {
     });
   });
 
-  describe("getCompetence", () => {
+  describe("competenceFor", () => {
     test("should return same month for cash purchase", () => {
       const purchaseDate = new Date("2026-03-20").getTime();
 
-      const result = getCompetence(purchaseDate, false, 15);
+      const result = competenceFor(purchaseDate);
 
-      expect(result.competenceMonth).toBe(3);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(3);
+      expect(result.year).toBe(2026);
     });
 
     test("should return same month for credit purchase before closing day", () => {
       const purchaseDate = new Date("2026-03-10").getTime();
 
-      const result = getCompetence(purchaseDate, true, 15);
+      const result = competenceFor(purchaseDate, 15);
 
-      expect(result.competenceMonth).toBe(3);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(3);
+      expect(result.year).toBe(2026);
     });
 
     test("should return same month for credit purchase on closing day", () => {
       const purchaseDate = new Date(2026, 2, 15, 12, 0, 0).getTime();
 
-      const result = getCompetence(purchaseDate, true, 15);
+      const result = competenceFor(purchaseDate, 15);
 
-      expect(result.competenceMonth).toBe(4);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(4);
+      expect(result.year).toBe(2026);
     });
 
     test("should return next month for credit purchase after closing day", () => {
       const purchaseDate = new Date("2026-03-20").getTime();
 
-      const result = getCompetence(purchaseDate, true, 15);
+      const result = competenceFor(purchaseDate, 15);
 
-      expect(result.competenceMonth).toBe(4);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(4);
+      expect(result.year).toBe(2026);
     });
 
     test("should handle year rollover correctly", () => {
       const purchaseDate = new Date("2026-12-20").getTime();
 
-      const result = getCompetence(purchaseDate, true, 15);
+      const result = competenceFor(purchaseDate, 15);
 
-      expect(result.competenceMonth).toBe(1);
-      expect(result.competenceYear).toBe(2027);
+      expect(result.month).toBe(1);
+      expect(result.year).toBe(2027);
     });
 
     test("should not rollover for cash purchase in december", () => {
       const purchaseDate = new Date("2026-12-31").getTime();
 
-      const result = getCompetence(purchaseDate, false, 15);
+      const result = competenceFor(purchaseDate);
 
-      expect(result.competenceMonth).toBe(12);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(12);
+      expect(result.year).toBe(2026);
     });
 
     test("should handle closing day on first of month", () => {
       const purchaseDate = new Date(2026, 2, 1, 12, 0, 0).getTime();
 
-      const result = getCompetence(purchaseDate, true, 1);
+      const result = competenceFor(purchaseDate, 1);
 
-      expect(result.competenceMonth).toBe(4);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(4);
+      expect(result.year).toBe(2026);
     });
 
     test("should handle closing day on last day of month", () => {
       const purchaseDate = new Date(2026, 2, 31, 12, 0, 0).getTime();
 
-      const result = getCompetence(purchaseDate, true, 31);
+      const result = competenceFor(purchaseDate, 31);
 
-      expect(result.competenceMonth).toBe(4);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(4);
+      expect(result.year).toBe(2026);
     });
 
     test("should not rollover if day equals closing day - 1", () => {
       const purchaseDate = new Date("2026-03-14").getTime();
 
-      const result = getCompetence(purchaseDate, true, 15);
+      const result = competenceFor(purchaseDate, 15);
 
-      expect(result.competenceMonth).toBe(3);
-      expect(result.competenceYear).toBe(2026);
+      expect(result.month).toBe(3);
+      expect(result.year).toBe(2026);
     });
   });
 });

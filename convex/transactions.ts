@@ -23,27 +23,6 @@ export function generateId(): string {
   return Math.random().toString(36).substring(2) + Date.now().toString(36);
 }
 
-export function getCompetence(
-  purchaseDate: number,
-  isCredit: boolean,
-  closingDay: number,
-): { competenceMonth: number; competenceYear: number } {
-  const date = new Date(purchaseDate);
-  const day = date.getDate();
-  let month = date.getMonth() + 1;
-  let year = date.getFullYear();
-
-  if (isCredit && day >= closingDay) {
-    month++;
-    if (month > 12) {
-      month = 1;
-      year++;
-    }
-  }
-
-  return { competenceMonth: month, competenceYear: year };
-}
-
 export const RENEWAL_MONTHS = 12;
 
 export interface Renewal {

@@ -1,6 +1,7 @@
 import { ActionCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
+import { parsePeriod } from "./lib/mcpHelpers";
 
 export interface TransactionAddParams {
   type: "income" | "expense";
@@ -9,6 +10,8 @@ export interface TransactionAddParams {
   categoryName?: string;
   description?: string;
   isPaid?: boolean;
+  competenceMonth?: number;
+  competenceYear?: number;
   envelopeName?: string;
   suggestEnvelope?: string;
 }
@@ -23,7 +26,6 @@ export interface TransactionAddCreditParams {
   categoryName?: string;
   competenceMonth?: number;
   competenceYear?: number;
-  isPaid?: boolean;
   envelopeName?: string;
   suggestEnvelope?: string;
 }
@@ -33,6 +35,7 @@ export interface TransactionAddRecurringParams {
   amountCents: number;
   name: string;
   isSubscription: boolean;
+  cardName?: string;
   description?: string;
   categoryName?: string;
   competenceMonth?: number;
@@ -114,11 +117,40 @@ async function envelopeSuggestion(
   return `\n📦 Isso parece do envelope "${choice.name}". Acrescento nele? (responda "sim")`;
 }
 
+async function findCategoryId(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  categoryName: string | undefined,
+): Promise<Id<"categories"> | undefined> {
+  if (!categoryName) return undefined;
+  const found = await ctx.runQuery(
+    internal.telegramHelpers.findCategoryByNameInternal,
+    { userId, categoryName },
+  );
+  return found ?? undefined;
+}
+
+async function findCardId(
+  ctx: UseCaseCtx,
+  userId: Id<"users">,
+  cardName: string,
+): Promise<Id<"creditCards"> | null> {
+  return await ctx.runQuery(
+    internal.telegramHelpers.findCreditCardByNameInternal,
+    { userId, cardName },
+  );
+}
+
+function cardNotFound(cardName: string): string {
+  return `Cartão "${cardName}" não encontrado. Use "meus cartões" para ver os disponíveis.`;
+}
+
+function linkedText(envelope: { name: string }): string {
+  return `\n📦 Acrescentado no envelope "${envelope.name}".`;
+}
+
 export async function executeTransactionAdd(
-  ctx: {
-    runQuery: ActionCtx["runQuery"];
-    runMutation: ActionCtx["runMutation"];
-  },
+  ctx: UseCaseCtx,
   userId: Id<"users">,
   params: TransactionAddParams,
 ): Promise<string> {
@@ -126,23 +158,19 @@ export async function executeTransactionAdd(
     ? await chooseOpenEnvelope(ctx, userId, params.envelopeName)
     : null;
   if (envelope && !envelope.ok) return `${envelope.message} Nada foi lançado.`;
-
-  const categoryId: Id<"categories"> | undefined = params.categoryName
-    ? (((await ctx.runQuery(
-        internal.telegramHelpers.findCategoryByNameInternal,
-        { userId, categoryName: params.categoryName },
-      )) as Id<"categories"> | null) ?? undefined)
-    : undefined;
+  const categoryId = await findCategoryId(ctx, userId, params.categoryName);
 
   await ctx.runMutation(internal.telegramHelpers.addTransactionInternal, {
     userId,
     type: params.type,
     name: params.name,
     amountCents: params.amountCents,
-    date: Date.now(),
     description: params.description,
     categoryId,
-    status: params.isPaid ? "paid" : "pending",
+    envelopeId: envelope?.id,
+    isPaid: params.isPaid,
+    competenceMonth: params.competenceMonth,
+    competenceYear: params.competenceYear,
   });
 
   const typeText = params.type === "income" ? "receita" : "despesa";
@@ -150,16 +178,13 @@ export async function executeTransactionAdd(
     ? ` na categoria "${params.categoryName}"`
     : "";
   const envelopeText = envelope
-    ? await linkLastToEnvelope(ctx, userId, envelope)
+    ? linkedText(envelope)
     : await envelopeSuggestion(ctx, userId, params.suggestEnvelope);
-  return `${typeText} de R$ ${(params.amountCents / 100).toFixed(2)}${categoryText} adicionada!${envelopeText}`;
+  return `${typeText} de R$ ${reais(params.amountCents)}${categoryText} adicionada!${envelopeText}`;
 }
 
 export async function executeTransactionAddCredit(
-  ctx: {
-    runQuery: ActionCtx["runQuery"];
-    runMutation: ActionCtx["runMutation"];
-  },
+  ctx: UseCaseCtx,
   userId: Id<"users">,
   params: TransactionAddCreditParams,
 ): Promise<string> {
@@ -167,44 +192,22 @@ export async function executeTransactionAddCredit(
     ? await chooseOpenEnvelope(ctx, userId, params.envelopeName)
     : null;
   if (envelope && !envelope.ok) return `${envelope.message} Nada foi lançado.`;
+  const creditCardId = await findCardId(ctx, userId, params.cardName);
+  if (!creditCardId) return cardNotFound(params.cardName);
+  const categoryId = await findCategoryId(ctx, userId, params.categoryName);
 
-  const categoryId: Id<"categories"> | undefined = params.categoryName
-    ? (((await ctx.runQuery(
-        internal.telegramHelpers.findCategoryByNameInternal,
-        { userId, categoryName: params.categoryName },
-      )) as Id<"categories"> | null) ?? undefined)
-    : undefined;
-
-  const cardId = await ctx.runQuery(
-    internal.telegramHelpers.findCreditCardByNameInternal,
-    { userId, cardName: params.cardName },
-  );
-
-  if (!cardId) {
-    return `Cartão "${params.cardName}" não encontrado. Use "meus cartões" para ver os disponíveis.`;
-  }
-
-  const compMonth = params.competenceMonth ?? new Date().getMonth() + 1;
-  const compYear = params.competenceYear ?? new Date().getFullYear();
-
-  await ctx.runMutation(internal.telegramHelpers.addTransactionFullInternal, {
+  await ctx.runMutation(internal.telegramHelpers.addTransactionInternal, {
     userId,
     type: params.type,
     name: params.name,
     amountCents: params.amountCents,
-    date: Date.now(),
     description: params.description,
-    isCredit: true,
-    creditCardId: cardId,
     categoryId,
-    installments:
-      params.installments && params.installments > 1
-        ? params.installments
-        : undefined,
-    isRecurring: false,
-    competenceMonth: compMonth,
-    competenceYear: compYear,
-    status: params.isPaid ? "paid" : undefined,
+    creditCardId,
+    envelopeId: envelope?.id,
+    installments: params.installments,
+    competenceMonth: params.competenceMonth,
+    competenceYear: params.competenceYear,
   });
 
   const installmentText =
@@ -214,51 +217,43 @@ export async function executeTransactionAddCredit(
   const typeText = params.type === "income" ? "receita" : "despesa";
   const categoryText = categoryId ? ` em "${params.categoryName}"` : "";
   const envelopeText = envelope
-    ? await linkLastToEnvelope(ctx, userId, envelope)
+    ? linkedText(envelope)
     : await envelopeSuggestion(ctx, userId, params.suggestEnvelope);
-  return `${typeText} de R$ ${(params.amountCents / 100).toFixed(2)}${installmentText}${categoryText} no ${params.cardName} adicionada!${envelopeText}`;
+  return `${typeText} de R$ ${reais(params.amountCents)}${installmentText}${categoryText} no ${params.cardName} adicionada!${envelopeText}`;
 }
 
 export async function executeTransactionAddRecurring(
-  ctx: {
-    runQuery: ActionCtx["runQuery"];
-    runMutation: ActionCtx["runMutation"];
-  },
+  ctx: UseCaseCtx,
   userId: Id<"users">,
   params: TransactionAddRecurringParams,
 ): Promise<string> {
-  const categoryId: Id<"categories"> | undefined = params.categoryName
-    ? (((await ctx.runQuery(
-        internal.telegramHelpers.findCategoryByNameInternal,
-        { userId, categoryName: params.categoryName },
-      )) as Id<"categories"> | null) ?? undefined)
+  const creditCardId = params.cardName
+    ? await findCardId(ctx, userId, params.cardName)
     : undefined;
+  if (params.cardName && !creditCardId) return cardNotFound(params.cardName);
+  const categoryId = await findCategoryId(ctx, userId, params.categoryName);
 
-  const compMonth = params.competenceMonth ?? new Date().getMonth() + 1;
-  const compYear = params.competenceYear ?? new Date().getFullYear();
-
-  await ctx.runMutation(internal.telegramHelpers.addTransactionFullInternal, {
+  await ctx.runMutation(internal.telegramHelpers.addTransactionInternal, {
     userId,
     type: params.type,
     name: params.name,
     amountCents: params.amountCents,
-    date: Date.now(),
     description: params.description,
-    isCredit: false,
-    creditCardId: undefined,
     categoryId,
+    creditCardId: creditCardId ?? undefined,
     isRecurring: true,
     isSubscription: params.isSubscription,
-    competenceMonth: compMonth,
-    competenceYear: compYear,
-    status: params.isPaid ? "paid" : undefined,
+    isPaid: params.isPaid,
+    competenceMonth: params.competenceMonth,
+    competenceYear: params.competenceYear,
   });
 
   const typeText = params.type === "income" ? "receita" : "despesa";
   const recurringText = params.isSubscription
     ? "assinatura"
     : "transação recorrente";
-  return `${typeText} ${recurringText} de R$ ${(params.amountCents / 100).toFixed(2)} registrada!`;
+  const cardText = params.cardName ? ` no ${params.cardName}` : "";
+  return `${typeText} ${recurringText} de R$ ${reais(params.amountCents)}${cardText} registrada!`;
 }
 
 export async function executeShoppingListCreate(
@@ -269,9 +264,9 @@ export async function executeShoppingListCreate(
   userId: Id<"users">,
   params: ShoppingListCreateParams,
 ): Promise<string> {
-  const now = new Date();
-  const month = params.month ?? now.getMonth() + 1;
-  const year = params.year ?? now.getFullYear();
+  const current = parsePeriod(undefined);
+  const month = params.month ?? current.month;
+  const year = params.year ?? current.year;
   const name = params.name ?? `Lista ${month}/${year}`;
   const budgetCents = params.budgetCents ?? 0;
 
@@ -322,22 +317,18 @@ export async function executeQueryMonthSummary(
   ctx: { runQuery: ActionCtx["runQuery"] },
   userId: Id<"users">,
 ): Promise<string> {
-  const now = new Date();
   const summary = await ctx.runQuery(
     internal.telegramHelpers.getMonthSummaryInternal,
-    {
-      userId,
-      month: now.getMonth() + 1,
-      year: now.getFullYear(),
-    },
+    { userId, ...parsePeriod(undefined) },
   );
 
   return (
     `📊 Resumo do mês:\n` +
-    `💰 Receitas: R$ ${(summary.totalIncome / 100).toFixed(2)}\n` +
-    `💸 Despesas: R$ ${(summary.totalExpense / 100).toFixed(2)}\n` +
-    `📈 Saldo: R$ ${(summary.balance / 100).toFixed(2)}\n` +
-    `⏳ Pendente: R$ ${(summary.pending / 100).toFixed(2)}`
+    `💰 Receitas: R$ ${reais(summary.totalIncome)}\n` +
+    `💸 Despesas: R$ ${reais(summary.totalExpense)}\n` +
+    `📈 Saldo (recebido menos pago): R$ ${reais(summary.balance)}\n` +
+    `⏳ A pagar: R$ ${reais(summary.pending)}\n` +
+    `🔮 Previsto: R$ ${reais(summary.forecast)}`
   );
 }
 
@@ -454,8 +445,9 @@ export async function executeQueryCardTransactions(
     return `Cartão "${params.cardName}" não encontrado.`;
   }
 
-  const month = params.month ?? new Date().getMonth() + 1;
-  const year = params.year ?? new Date().getFullYear();
+  const current = parsePeriod(undefined);
+  const month = params.month ?? current.month;
+  const year = params.year ?? current.year;
 
   const txs = await ctx.runQuery(
     internal.telegramHelpers.getTransactionsByCardInternal,
