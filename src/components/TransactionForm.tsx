@@ -1,4 +1,4 @@
-import React, { ChangeEvent, useCallback } from "react";
+import React, { useCallback } from "react";
 import { CreditCard, RefreshCw, BadgeCheck, Layers } from "lucide-react";
 import { Id } from "../../convex/_generated/dataModel";
 import { Toggle } from "./Toggle";
@@ -14,28 +14,11 @@ import {
   TYPE_LABELS,
   ACTIONS,
 } from "../lib/ui-strings";
-
-interface FormState {
-  type: "income" | "expense";
-  name: string;
-  amount: string;
-  date: string;
-  categoryId: string;
-  status: "pending" | "paid";
-  isCredit: boolean;
-  creditCardId: string;
-  contactId: string;
-  envelopeId: string;
-  isRecurring: boolean;
-  isSubscription: boolean;
-  installments: string;
-  includeInStats: boolean;
-  description: string;
-}
+import { canSubmit, TransactionFormState } from "../lib/transactionForm";
 
 interface TransactionFormProps {
-  form: FormState;
-  setForm: (form: FormState) => void;
+  form: TransactionFormState;
+  setForm: (form: TransactionFormState) => void;
   availableCategories: Array<{
     _id: Id<"categories">;
     name: string;
@@ -47,6 +30,8 @@ interface TransactionFormProps {
   openEnvelopes?: Array<{ _id: Id<"envelopes">; name: string }>;
   onSubmit: () => void;
   isEditing?: boolean;
+  isGroupMember?: boolean;
+  error?: string;
 }
 
 export const TransactionForm = React.memo(function TransactionForm({
@@ -58,6 +43,8 @@ export const TransactionForm = React.memo(function TransactionForm({
   openEnvelopes = [],
   onSubmit,
   isEditing = false,
+  isGroupMember = false,
+  error,
 }: TransactionFormProps): React.ReactElement {
   const handleAmountChange = useMonetaryInput(
     form.amount,
@@ -69,31 +56,49 @@ export const TransactionForm = React.memo(function TransactionForm({
     ),
   );
 
+  const showSchedule = !isEditing || !isGroupMember;
+  const showDueDate = !form.isCredit && (isEditing || !form.isRecurring);
+  const isReady = canSubmit(form, isEditing && isGroupMember);
+
   return (
     <div className="space-y-4">
-      <div
-        className="flex rounded-button overflow-hidden border border-border"
-        role="group"
-        aria-label="Tipo de transação"
-      >
-        {(["expense", "income"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
-              form.type === t
-                ? t === "expense"
-                  ? "bg-status-error text-white"
-                  : "bg-status-success text-surface-page"
-                : "text-text-muted hover:bg-surface-elevated"
-            }`}
-            onClick={() => setForm({ ...form, type: t })}
-            aria-pressed={form.type === t}
-          >
-            {t === "expense" ? TYPE_LABELS.EXPENSE : TYPE_LABELS.INCOME}
-          </button>
-        ))}
-      </div>
+      {!isEditing && (
+        <div
+          className="flex rounded-button overflow-hidden border border-border"
+          role="group"
+          aria-label="Tipo de transação"
+        >
+          {(["expense", "income"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+                form.type === t
+                  ? t === "expense"
+                    ? "bg-status-error text-white"
+                    : "bg-status-success text-surface-page"
+                  : "text-text-muted hover:bg-surface-elevated"
+              }`}
+              onClick={() =>
+                setForm({
+                  ...form,
+                  type: t,
+                  ...(t === "income"
+                    ? {
+                        isCredit: false,
+                        creditCardId: "",
+                        isSubscription: false,
+                      }
+                    : {}),
+                })
+              }
+              aria-pressed={form.type === t}
+            >
+              {t === "expense" ? TYPE_LABELS.EXPENSE : TYPE_LABELS.INCOME}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div>
         <label
@@ -111,7 +116,7 @@ export const TransactionForm = React.memo(function TransactionForm({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className={showSchedule ? "grid grid-cols-2 gap-3" : undefined}>
         <div>
           <label
             htmlFor="transaction-amount"
@@ -129,22 +134,42 @@ export const TransactionForm = React.memo(function TransactionForm({
             onChange={handleAmountChange}
           />
         </div>
+        {showSchedule && (
+          <div>
+            <label
+              htmlFor="transaction-date"
+              className="block text-sm font-medium text-text-secondary mb-1"
+            >
+              {FORM_LABELS.DATE}
+            </label>
+            <input
+              id="transaction-date"
+              type="date"
+              className="w-full px-3 py-2.5 rounded-input bg-surface-elevated border border-border text-text-primary focus:border-accent outline-none"
+              value={form.date}
+              onChange={(e) => setForm({ ...form, date: e.target.value })}
+            />
+          </div>
+        )}
+      </div>
+
+      {showDueDate && (
         <div>
           <label
-            htmlFor="transaction-date"
+            htmlFor="transaction-due-date"
             className="block text-sm font-medium text-text-secondary mb-1"
           >
-            {FORM_LABELS.DATE}
+            {FORM_LABELS.DUE_DATE}
           </label>
           <input
-            id="transaction-date"
+            id="transaction-due-date"
             type="date"
             className="w-full px-3 py-2.5 rounded-input bg-surface-elevated border border-border text-text-primary focus:border-accent outline-none"
-            value={form.date}
-            onChange={(e) => setForm({ ...form, date: e.target.value })}
+            value={form.dueDate}
+            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
           />
         </div>
-      </div>
+      )}
 
       <CategorySelect
         categories={availableCategories}
@@ -252,7 +277,7 @@ export const TransactionForm = React.memo(function TransactionForm({
         </div>
       </div>
 
-      {form.type === "expense" && (
+      {form.type === "expense" && showSchedule && (
         <>
           <Toggle
             checked={form.isCredit}
@@ -260,6 +285,12 @@ export const TransactionForm = React.memo(function TransactionForm({
             label={FORM_LABELS.CREDIT_CARD}
             icon={<CreditCard size={15} />}
           />
+
+          {form.isCredit && creditCards.length === 0 && (
+            <p className="text-xs text-text-muted">
+              Cadastre um cartão na aba Cartões para usar aqui.
+            </p>
+          )}
 
           {form.isCredit && creditCards.length > 0 && (
             <div>
@@ -287,29 +318,32 @@ export const TransactionForm = React.memo(function TransactionForm({
             </div>
           )}
 
-          {form.isCredit && !form.isRecurring && !form.isSubscription && (
-            <div>
-              <label
-                htmlFor="installments-input"
-                className="block text-sm font-medium text-text-secondary mb-1 flex items-center gap-1.5"
-              >
-                <Layers size={15} /> {FORM_LABELS.INSTALLMENTS}
-              </label>
-              <input
-                id="installments-input"
-                type="number"
-                min="1"
-                max="48"
-                className="w-full px-3 py-2.5 rounded-input bg-surface-elevated border border-border text-text-primary focus:border-accent outline-none"
-                value={form.installments}
-                onChange={(e) =>
-                  setForm({ ...form, installments: e.target.value })
-                }
-              />
-            </div>
-          )}
+          {!isEditing &&
+            form.isCredit &&
+            !form.isRecurring &&
+            !form.isSubscription && (
+              <div>
+                <label
+                  htmlFor="installments-input"
+                  className="block text-sm font-medium text-text-secondary mb-1 flex items-center gap-1.5"
+                >
+                  <Layers size={15} /> {FORM_LABELS.INSTALLMENTS}
+                </label>
+                <input
+                  id="installments-input"
+                  type="number"
+                  min="1"
+                  max="48"
+                  className="w-full px-3 py-2.5 rounded-input bg-surface-elevated border border-border text-text-primary focus:border-accent outline-none"
+                  value={form.installments}
+                  onChange={(e) =>
+                    setForm({ ...form, installments: e.target.value })
+                  }
+                />
+              </div>
+            )}
 
-          {form.isCredit && (
+          {!isEditing && form.isCredit && (
             <Toggle
               checked={form.isSubscription}
               onChange={(checked) =>
@@ -328,19 +362,21 @@ export const TransactionForm = React.memo(function TransactionForm({
         </>
       )}
 
-      <Toggle
-        checked={form.isRecurring}
-        onChange={(checked) =>
-          setForm({
-            ...form,
-            isRecurring: checked,
-            installments: "1",
-            envelopeId: checked ? "" : form.envelopeId,
-          })
-        }
-        label={FORM_LABELS.RECURRING}
-        icon={<RefreshCw size={15} />}
-      />
+      {!isEditing && (
+        <Toggle
+          checked={form.isRecurring}
+          onChange={(checked) =>
+            setForm({
+              ...form,
+              isRecurring: checked,
+              installments: "1",
+              envelopeId: checked ? "" : form.envelopeId,
+            })
+          }
+          label={FORM_LABELS.RECURRING}
+          icon={<RefreshCw size={15} />}
+        />
+      )}
 
       <Toggle
         checked={form.includeInStats}
@@ -348,12 +384,18 @@ export const TransactionForm = React.memo(function TransactionForm({
         label={FORM_LABELS.INCLUDE_IN_STATS}
       />
 
+      {error && (
+        <p role="alert" className="text-sm text-status-error">
+          {error}
+        </p>
+      )}
+
       <button
         type="submit"
         onClick={onSubmit}
-        disabled={!form.name.trim() || !form.amount}
+        disabled={!isReady}
         className="w-full py-3 bg-accent text-surface-page rounded-button font-semibold hover:bg-accent-hover transition-colors disabled:opacity-50"
-        aria-disabled={!form.name.trim() || !form.amount}
+        aria-disabled={!isReady}
       >
         {isEditing ? ACTIONS.SAVE : ACTIONS.ADD}
       </button>

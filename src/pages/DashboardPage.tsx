@@ -15,6 +15,7 @@ import {
 import { formatBRL } from "../lib/currency";
 import { formatPercent, formatDiff } from "../lib/format";
 import { MonthNavigator } from "../components/MonthNavigator";
+import { SummaryCard } from "../components/SummaryCard";
 import { DASHBOARD_LABELS } from "../lib/ui-strings";
 import { EnvelopesYearSection } from "../components/envelopes/EnvelopesYearSection";
 
@@ -144,6 +145,7 @@ export function DashboardPage() {
         <OverviewCard
           label={DASHBOARD_LABELS.BALANCE}
           value={overview.currentMonth.balance}
+          forecast={overview.currentMonth.forecast}
           diff={formatDiff(
             overview.currentMonth.balance,
             overview.previous3MonthsAvg.balance,
@@ -457,6 +459,7 @@ export function DashboardPage() {
 function OverviewCard({
   label,
   value,
+  forecast,
   subLabel,
   diff,
   diffPercent,
@@ -467,6 +470,7 @@ function OverviewCard({
 }: {
   label: string;
   value: number;
+  forecast?: number;
   subLabel?: string;
   diff?: string;
   diffPercent?: number;
@@ -478,12 +482,14 @@ function OverviewCard({
   const hasDiff = diff !== undefined && diffPercent !== undefined;
 
   return (
-    <div className="bg-surface-card rounded-card border border-border-subtle shadow-card p-4">
-      <div className={`inline-flex p-2 rounded-button ${bg} ${color} mb-2`}>
-        {icon}
-      </div>
-      <div className="text-xs text-text-muted mb-0.5">{label}</div>
-      <div className={`font-bold text-lg ${color}`}>{formatBRL(value)}</div>
+    <SummaryCard
+      label={label}
+      value={value}
+      forecast={forecast}
+      color={color}
+      icon={icon}
+      iconBackground={bg}
+    >
       {subLabel && <div className="text-xs text-text-muted">{subLabel}</div>}
       {hasDiff && (
         <div className="flex items-center gap-1 mt-1">
@@ -504,7 +510,7 @@ function OverviewCard({
           </span>
         </div>
       )}
-    </div>
+    </SummaryCard>
   );
 }
 

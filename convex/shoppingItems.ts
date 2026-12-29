@@ -2,6 +2,11 @@ import { v, ObjectType } from "convex/values";
 import { mutation, MutationCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { getOwned, requireUserId } from "./lib/ownership";
+import {
+  changeListTotal,
+  completeListForUser,
+  reopenListForUser,
+} from "./shoppingLists";
 
 export const addItemArgs = {
   listId: v.id("shoppingLists"),
@@ -73,12 +78,7 @@ export async function addItemForUser(
     createdAt: Date.now(),
   });
 
-  const list = await ctx.db.get(args.listId);
-  if (list) {
-    await ctx.db.patch(args.listId, {
-      totalCents: list.totalCents + totalCents,
-    });
-  }
+  await changeListTotal(ctx, args.listId, totalCents);
 
   if (finalCatalogItemId) {
     const catalogItemToUpdate = await ctx.db.get(finalCatalogItemId);
@@ -147,54 +147,21 @@ export async function togglePurchasedForUser(
     purchasedAt,
   });
 
+  const list = await ctx.db.get(item.listId);
+  if (!list) return;
+  if (!newState) {
+    if (list.status === "completed")
+      await reopenListForUser(ctx, userId, { id: list._id });
+    return;
+  }
+
   const remaining = await ctx.db
     .query("shoppingItems")
     .withIndex("by_list_purchased", (q) =>
       q.eq("listId", item.listId).eq("isPurchased", false),
     )
     .first();
-
-  const list = await ctx.db.get(item.listId);
-  if (!list) return;
-
-  if (!remaining) {
-    const completedAt = Date.now();
-    await ctx.db.patch(list._id, {
-      status: "completed",
-      completedAt,
-    });
-
-    const txId = await ctx.db.insert("transactions", {
-      userId,
-      type: "expense",
-      name: list.name,
-      amountCents: list.totalCents,
-      date: completedAt,
-      status: "paid",
-      isCredit: false,
-      isRecurring: false,
-      includeInStats: true,
-      competenceMonth: list.month,
-      competenceYear: list.year,
-      createdAt: completedAt,
-    });
-
-    await ctx.db.patch(list._id, {
-      transactionId: txId,
-    });
-  } else {
-    if (list.status === "completed") {
-      if (list.transactionId) {
-        await ctx.db.delete(list.transactionId);
-      }
-
-      await ctx.db.patch(list._id, {
-        status: "active",
-        completedAt: undefined,
-        transactionId: undefined,
-      });
-    }
-  }
+  if (!remaining) await completeListForUser(ctx, userId, { id: list._id });
 }
 
 export const togglePurchased = mutation({
@@ -233,12 +200,7 @@ export async function updateItemForUser(
     categoryId: args.categoryId ?? item.categoryId,
   });
 
-  const list = await ctx.db.get(item.listId);
-  if (list) {
-    await ctx.db.patch(item.listId, {
-      totalCents: list.totalCents + delta,
-    });
-  }
+  await changeListTotal(ctx, item.listId, delta);
 }
 
 export const updateItem = mutation({
@@ -256,12 +218,7 @@ export async function deleteItemForUser(
 
   await ctx.db.delete(args.id);
 
-  const list = await ctx.db.get(item.listId);
-  if (list) {
-    await ctx.db.patch(item.listId, {
-      totalCents: Math.max(0, list.totalCents - item.totalCents),
-    });
-  }
+  await changeListTotal(ctx, item.listId, -item.totalCents);
 }
 
 export const deleteItem = mutation({

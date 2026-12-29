@@ -29,10 +29,10 @@ Como o app se comporta:
 - Recorrente: cria 12 meses com o mesmo valor. Ao pagar a última ocorrência, o resultado traz "renewal": pergunte se o usuário quer renovar e só então use renew_recurring.
 - Cartão: compra no dia do fechamento ou depois cai na fatura do mês seguinte. Um lançamento pode não estar no mês atual: procure com "month".
 - Fatura: o mês dela é o do fechamento. Pagamento parcial não quita lançamento nenhum; receita no cartão é estorno e abate do total. Compra lançada depois da fatura paga reabre só a diferença.
-- Data e cartão de um lançamento não são editáveis: para trocar, apague e lance de novo (com confirmação).
+- Vencimento (dueDate): opcional à vista; no cartão é sempre o da fatura. Trocar data ou cartão em edit_transaction recalcula o mês e o vencimento; em parcela ou recorrência, data e cartão não mudam em um mês só.
 - Nome ambíguo ou não encontrado volta como erro com as opções e nada é gravado: escolha a opção certa ou pergunte ao usuário.
 - Lista de compras: marcar o ÚLTIMO item como comprado conclui a lista e lança a despesa sozinho. Não lance essa compra de novo com add_transaction. Desmarcar um item ou reabrir a lista apaga essa despesa.
-- complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Apagar uma lista não apaga a despesa que ela lançou.
+- complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Editar ou apagar item de lista concluída atualiza a despesa dela. Apagar uma lista não apaga a despesa que ela lançou.
 - Item sem preço herda o último preço, unidade e marca do catálogo; produto novo sem preço entra com R$ 0,00 (avise o usuário).
 - Envelope: agrupa os lançamentos de um mesmo evento (ex. "Saída 13/12", "Natal em família"), com um tipo (ex. "Saída com amigos") para somar e tirar a média no ano; total líquido = despesas menos receitas, e parcelado entra e sai inteiro. Podem existir vários envelopes abertos ao mesmo tempo.
 - Nenhum lançamento entra num envelope sozinho: só vincule (parâmetro envelope de add_transaction, link_transactions) quando o usuário citar o envelope. Se um gasto que ele está lançando parecer de um envelope ABERTO (compare nome, descrição, tipo e data com list_envelopes), SUGIRA ("Isso parece da Saída 13/12, acrescento no envelope?") e só vincule depois do sim. Apagar envelope só desvincula os lançamentos.
@@ -64,8 +64,19 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     get_month_summary: tool({
       title: "Resumo do mês",
       description:
-        "Receitas, despesas, saldo (receitas menos despesas pagas) e total pendente do mês.",
+        "Totais do mês em reais. income e expense somam tudo; received e paid, só o que já foi recebido ou pago; toReceive e pending, o que falta. balance = recebido menos pago; forecast (previsto) = tudo que entra menos tudo que sai.",
       args: { month },
+      returns: v.object({
+        month: v.string(),
+        income: v.number(),
+        expense: v.number(),
+        received: v.number(),
+        paid: v.number(),
+        toReceive: v.number(),
+        pending: v.number(),
+        balance: v.number(),
+        forecast: v.number(),
+      }),
       annotations: readOnly,
       scope: READ,
       handler: async (ctx, args, user) =>
@@ -95,7 +106,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     get_dashboard: tool({
       title: "Painel de dados",
       description:
-        "Painel do mês: comparação com a média de 3 meses, gastos por categoria, saldo dos últimos 6 meses, variação de preços e itens recorrentes. Todos os valores vêm em CENTAVOS.",
+        "Painel do mês: totais e comparação com a média dos 3 meses anteriores, gastos do mês por categoria, saldo dos últimos 6 meses, variação de preços e itens recorrentes. Todos os valores vêm em CENTAVOS.",
       args: { month },
       annotations: readOnly,
       scope: READ,
@@ -219,12 +230,13 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     add_transaction: tool({
       title: "Lançar gasto ou receita",
       description:
-        `Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (12 meses). envelope (id ou nome) põe o lançamento num envelope; recorrente não entra em envelope. ${ENVELOPE_RULE}`,
+        `Lança uma despesa ou receita: à vista, no cartão, parcelada (amount = total) ou recorrente (12 meses). dueDate é o vencimento de conta fora do cartão. envelope (id ou nome) põe o lançamento num envelope; recorrente não entra em envelope. ${ENVELOPE_RULE}`,
       args: {
         type: entryType,
         name: v.string(),
         amount: v.number(),
         date: v.optional(v.string()),
+        dueDate: v.optional(v.string()),
         category: v.optional(v.string()),
         card: v.optional(v.string()),
         installments: v.optional(v.number()),
@@ -247,7 +259,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     edit_transaction: tool({
       title: "Editar lançamento",
       description:
-        'Altera nome, valor, descrição, categoria, status, estatísticas ou contato (contact "nenhum" desvincula). Data e cartão não mudam.',
+        'Altera nome, valor, descrição, categoria, status, estatísticas, contato, data, cartão ou vencimento ("nenhum" em contact, card ou dueDate tira). Em parcela ou recorrência, data e cartão não mudam.',
       args: {
         transaction: v.string(),
         month,
@@ -258,6 +270,9 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
         status: v.optional(paidStatus),
         inStats: v.optional(v.boolean()),
         contact: v.optional(v.string()),
+        date: v.optional(v.string()),
+        card: v.optional(v.string()),
+        dueDate: v.optional(v.string()),
       },
       annotations: write,
       scope: WRITE,
@@ -449,10 +464,12 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     complete_shopping_list: tool({
       title: "Concluir lista",
       description:
-        "Conclui a lista e lança como despesa paga o total de todos os itens. Confirme antes.",
+        "Conclui a lista e lança como despesa o total de todos os itens. Sem card, entra paga no mês da lista; com card, entra pendente na fatura da data (date). category é a categoria da despesa. Confirme antes.",
       args: {
         list: v.string(),
         date: v.optional(v.string()),
+        category: v.optional(v.string()),
+        card: v.optional(v.string()),
       },
       annotations: destructive,
       scope: WRITE,

@@ -96,10 +96,17 @@ export function normalizeText(text: string): string {
   return text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 
-const NO_CONTACT = new Set(["nenhum", "nenhuma", "-", "sem contato"]);
+const NONE_WORDS = new Set([
+  "nenhum",
+  "nenhuma",
+  "-",
+  "sem contato",
+  "sem cartao",
+  "sem vencimento",
+]);
 
 export function meansNone(ref: string): boolean {
-  return NO_CONTACT.has(normalizeText(ref));
+  return NONE_WORDS.has(normalizeText(ref));
 }
 
 interface Findable {
@@ -148,6 +155,7 @@ export const vTransactionView = v.object({
   amount: v.number(),
   date: v.string(),
   month: v.string(),
+  dueDate: v.optional(v.string()),
   status: v.union(v.literal("pago"), v.literal("pendente")),
   category: v.optional(v.string()),
   card: v.optional(v.string()),
@@ -185,6 +193,7 @@ export function transactionView(
     subscription: tx.isSubscription ?? false,
     inStats: tx.includeInStats,
   };
+  if (tx.dueDate !== undefined) view.dueDate = formatDate(tx.dueDate);
   if (names.category) view.category = names.category;
   if (names.card) view.card = names.card;
   if (names.contact) view.contact = names.contact;

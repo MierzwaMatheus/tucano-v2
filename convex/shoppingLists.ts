@@ -3,6 +3,7 @@ import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
+import { addTransactionForUser } from "./transactions";
 
 export async function listShoppingListsForUser(
   ctx: QueryCtx,
@@ -137,9 +138,8 @@ export async function reopenListForUser(
 ) {
   const list = await getOwned(ctx.db, args.id, userId, "Lista não encontrada");
 
-  if (list.transactionId) {
+  if (list.transactionId && (await ctx.db.get(list.transactionId)))
     await ctx.db.delete(list.transactionId);
-  }
 
   await ctx.db.patch(args.id, {
     status: "active",
@@ -157,6 +157,8 @@ export const reopen = mutation({
 export const completeListArgs = {
   id: v.id("shoppingLists"),
   completedAt: v.optional(v.number()),
+  categoryId: v.optional(v.id("categories")),
+  creditCardId: v.optional(v.id("creditCards")),
 };
 
 export async function completeListForUser(
@@ -170,20 +172,26 @@ export async function completeListForUser(
 
   const completedAt = args.completedAt ?? Date.now();
 
-  const txId = await ctx.db.insert("transactions", {
+  const created = await addTransactionForUser(
+    ctx,
     userId,
-    type: "expense",
-    name: list.name,
-    amountCents: list.totalCents,
-    date: completedAt,
-    status: "paid",
-    isCredit: false,
-    isRecurring: false,
-    includeInStats: true,
-    competenceMonth: list.month,
-    competenceYear: list.year,
-    createdAt: completedAt,
-  });
+    {
+      type: "expense",
+      name: list.name,
+      amountCents: list.totalCents,
+      date: completedAt,
+      status: args.creditCardId ? "pending" : "paid",
+      categoryId: args.categoryId,
+      isCredit: !!args.creditCardId,
+      creditCardId: args.creditCardId,
+      isRecurring: false,
+      includeInStats: true,
+    },
+    args.creditCardId
+      ? {}
+      : { competence: { month: list.month, year: list.year } },
+  );
+  const txId = ctx.db.normalizeId("transactions", created) ?? undefined;
 
   await ctx.db.patch(args.id, {
     status: "completed",
@@ -199,3 +207,16 @@ export const complete = mutation({
   handler: async (ctx, args) =>
     await completeListForUser(ctx, await requireUserId(ctx), args),
 });
+
+export async function changeListTotal(
+  ctx: MutationCtx,
+  listId: Id<"shoppingLists">,
+  deltaCents: number,
+) {
+  const list = await ctx.db.get(listId);
+  if (!list) return;
+  const totalCents = Math.max(0, list.totalCents + deltaCents);
+  await ctx.db.patch(listId, { totalCents });
+  if (list.transactionId && (await ctx.db.get(list.transactionId)))
+    await ctx.db.patch(list.transactionId, { amountCents: totalCents });
+}

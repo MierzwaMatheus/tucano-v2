@@ -243,9 +243,8 @@ describe("telegramUseCases", () => {
 
       expect(result).toContain("no Nubank");
 
-      const transactions = await t.query(
-        internal.telegramHelpers.getTransactionsInternal,
-        { userId },
+      const transactions = await t.run((ctx) =>
+        ctx.db.query("transactions").collect(),
       );
       expect(transactions.length).toBe(1);
       expect(transactions[0].isCredit).toBe(true);
@@ -320,9 +319,8 @@ describe("telegramUseCases", () => {
         );
       });
 
-      const transactions = await t.query(
-        internal.telegramHelpers.getTransactionsInternal,
-        { userId },
+      const transactions = await t.run((ctx) =>
+        ctx.db.query("transactions").collect(),
       );
       expect(transactions.length).toBe(10);
       expect(transactions[0].installmentNumber).toBe(1);
@@ -641,8 +639,8 @@ describe("telegramUseCases", () => {
       expect(result).toContain("📊 Resumo do mês:");
       expect(result).toContain("💰 Receitas: R$ 0.00");
       expect(result).toContain("💸 Despesas: R$ 0.00");
-      expect(result).toContain("📈 Saldo: R$ 0.00");
-      expect(result).toContain("⏳ Pendente: R$ 0.00");
+      expect(result).toContain("📈 Saldo (recebido menos pago): R$ 0.00");
+      expect(result).toContain("⏳ A pagar: R$ 0.00");
     });
 
     test("should return summary with actual transactions", async () => {
@@ -703,7 +701,7 @@ describe("telegramUseCases", () => {
 
       expect(result).toContain("💰 Receitas: R$ 3000.00");
       expect(result).toContain("💸 Despesas: R$ 1500.00");
-      expect(result).toContain("📈 Saldo: R$ 1500.00");
+      expect(result).toContain("📈 Saldo (recebido menos pago): R$ 1500.00");
     });
   });
 

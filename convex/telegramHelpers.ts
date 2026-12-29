@@ -6,7 +6,8 @@ import {
   internalMutation,
   internalQuery,
 } from "./_generated/server";
-import { generateId, getCompetence } from "./transactions";
+import { addTransactionForUser, summarizeForUser } from "./transactions";
+import { partsInSaoPaulo } from "./lib/mcpHelpers";
 
 export async function findUserByTelegramId(
   db: DatabaseReader,
@@ -110,83 +111,6 @@ export async function addShoppingItem(
   }
 }
 
-export async function addTransaction(
-  db: DatabaseWriter,
-  userId: Id<"users">,
-  type: "income" | "expense",
-  name: string,
-  amountCents: number,
-  date: number,
-  categoryId?: Id<"categories">,
-  description?: string,
-  isCredit: boolean = false,
-  status: "pending" | "paid" = "pending",
-): Promise<Id<"transactions">> {
-  const { competenceMonth, competenceYear } = getCompetence(date, isCredit, 1);
-
-  return await db.insert("transactions", {
-    userId,
-    type,
-    name,
-    description,
-    amountCents,
-    date,
-    categoryId,
-    status,
-    isCredit,
-    isRecurring: false,
-    includeInStats: true,
-    competenceMonth,
-    competenceYear,
-    createdAt: Date.now(),
-  });
-}
-
-export async function getMonthSummary(
-  db: DatabaseReader,
-  userId: Id<"users">,
-  month: number,
-  year: number,
-): Promise<{
-  totalIncome: number;
-  totalExpense: number;
-  balance: number;
-  pending: number;
-}> {
-  const txs = await db
-    .query("transactions")
-    .withIndex("by_user_period", (q) =>
-      q
-        .eq("userId", userId)
-        .eq("competenceYear", year)
-        .eq("competenceMonth", month),
-    )
-    .filter((q) => q.eq(q.field("includeInStats"), true))
-    .take(50);
-
-  let totalIncome = 0;
-  let totalExpense = 0;
-  let totalPaid = 0;
-  let totalPending = 0;
-
-  for (const tx of txs) {
-    if (tx.type === "income") {
-      totalIncome += tx.amountCents;
-    } else {
-      totalExpense += tx.amountCents;
-      if (tx.status === "paid") totalPaid += tx.amountCents;
-      if (tx.status === "pending") totalPending += tx.amountCents;
-    }
-  }
-
-  return {
-    totalIncome,
-    totalExpense,
-    balance: totalIncome - totalPaid,
-    pending: totalPending,
-  };
-}
-
 export async function getUserActiveLists(
   db: DatabaseReader,
   userId: Id<"users">,
@@ -262,24 +186,49 @@ export const addTransactionInternal = internalMutation({
     type: v.union(v.literal("income"), v.literal("expense")),
     name: v.string(),
     amountCents: v.number(),
-    date: v.number(),
     description: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
-    status: v.optional(v.union(v.literal("pending"), v.literal("paid"))),
+    creditCardId: v.optional(v.id("creditCards")),
+    envelopeId: v.optional(v.id("envelopes")),
+    installments: v.optional(v.number()),
+    isRecurring: v.optional(v.boolean()),
+    isSubscription: v.optional(v.boolean()),
+    isPaid: v.optional(v.boolean()),
+    competenceMonth: v.optional(v.number()),
+    competenceYear: v.optional(v.number()),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    return await addTransaction(
-      ctx.db,
-      args.userId,
-      args.type,
-      args.name,
-      args.amountCents,
-      args.date,
-      args.categoryId,
-      args.description,
-      false,
-      args.status ?? "pending",
+    const {
+      userId,
+      competenceMonth,
+      competenceYear,
+      isPaid,
+      isRecurring,
+      ...transaction
+    } = args;
+    const now = Date.now();
+    await addTransactionForUser(
+      ctx,
+      userId,
+      {
+        ...transaction,
+        date: now,
+        status: isPaid && !args.creditCardId ? "paid" : "pending",
+        isCredit: !!args.creditCardId,
+        isRecurring: isRecurring ?? false,
+        includeInStats: true,
+      },
+      competenceMonth === undefined
+        ? {}
+        : {
+            competence: {
+              month: competenceMonth,
+              year: competenceYear ?? partsInSaoPaulo(now).year,
+            },
+          },
     );
+    return null;
   },
 });
 
@@ -289,9 +238,11 @@ export const getMonthSummaryInternal = internalQuery({
     month: v.number(),
     year: v.number(),
   },
-  handler: async (ctx, args) => {
-    return await getMonthSummary(ctx.db, args.userId, args.month, args.year);
-  },
+  handler: async (ctx, args) =>
+    await summarizeForUser(ctx, args.userId, {
+      month: args.month,
+      year: args.year,
+    }),
 });
 
 export const getUserActiveListsInternal = internalQuery({
@@ -413,162 +364,42 @@ export const findCreditCardByNameInternal = internalQuery({
   },
 });
 
-export const addTransactionFullInternal = internalMutation({
-  args: {
-    userId: v.id("users"),
-    type: v.union(v.literal("income"), v.literal("expense")),
-    name: v.string(),
-    amountCents: v.number(),
-    date: v.number(),
-    description: v.optional(v.string()),
-    isCredit: v.boolean(),
-    creditCardId: v.optional(v.id("creditCards")),
-    installments: v.optional(v.number()),
-    isRecurring: v.boolean(),
-    isSubscription: v.optional(v.boolean()),
-    competenceMonth: v.number(),
-    competenceYear: v.number(),
-    categoryId: v.optional(v.id("categories")),
-    status: v.optional(v.union(v.literal("pending"), v.literal("paid"))),
-  },
-  handler: async (ctx, args) => {
-    const {
-      userId,
-      isCredit,
-      creditCardId,
-      installments,
-      isRecurring,
-      isSubscription,
-      competenceMonth,
-      competenceYear,
-      status,
-      ...rest
-    } = args;
-
-    const baseTransaction = {
-      ...rest,
-      userId,
-      isCredit,
-      creditCardId,
-      includeInStats: true,
-      categoryId: args.categoryId,
-      description: args.description,
-      status: status ?? (isCredit ? "pending" : "paid"),
-    };
-
-    if (isRecurring && isSubscription) {
-      const groupId =
-        Math.random().toString(36).substring(2) + Date.now().toString(36);
-      const inserts = [];
-      for (let i = 0; i < 12; i++) {
-        const compMonth = ((competenceMonth - 1 + i) % 12) + 1;
-        const compYear =
-          competenceYear + Math.floor((competenceMonth - 1 + i) / 12);
-        inserts.push(
-          ctx.db.insert("transactions", {
-            ...baseTransaction,
-            status: "pending",
-            isRecurring: true,
-            isSubscription: true,
-            recurringGroupId: groupId,
-            competenceMonth: compMonth,
-            competenceYear: compYear,
-            createdAt: Date.now(),
-          }),
-        );
-      }
-      await Promise.all(inserts);
-      return groupId;
-    }
-
-    if (installments && installments > 1) {
-      const groupId =
-        Math.random().toString(36).substring(2) + Date.now().toString(36);
-      const perInstallment = Math.floor(args.amountCents / installments);
-      const lastInstallment =
-        args.amountCents - perInstallment * (installments - 1);
-      const inserts = [];
-      for (let i = 0; i < installments; i++) {
-        const compMonth = ((competenceMonth - 1 + i) % 12) + 1;
-        const compYear =
-          competenceYear + Math.floor((competenceMonth - 1 + i) / 12);
-        const installmentAmount =
-          i === installments - 1 ? lastInstallment : perInstallment;
-        inserts.push(
-          ctx.db.insert("transactions", {
-            ...baseTransaction,
-            amountCents: installmentAmount,
-            isRecurring: false,
-            installmentGroupId: groupId,
-            installmentNumber: i + 1,
-            totalInstallments: installments,
-            status: "pending",
-            competenceMonth: compMonth,
-            competenceYear: compYear,
-            createdAt: Date.now(),
-          }),
-        );
-      }
-      await Promise.all(inserts);
-      return groupId;
-    }
-
-    return await ctx.db.insert("transactions", {
-      ...baseTransaction,
-      isRecurring: isRecurring ?? false,
-      status: "paid",
-      competenceMonth,
-      competenceYear,
-      createdAt: Date.now(),
-    });
-  },
-});
-
 export const getTransactionsInternal = internalQuery({
   args: {
     userId: v.id("users"),
     month: v.optional(v.number()),
     year: v.optional(v.number()),
     type: v.optional(v.union(v.literal("income"), v.literal("expense"))),
-    cardId: v.optional(v.id("creditCards")),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { userId, month, year, type, cardId, limit } = args;
-    const queryLimit = limit ?? 50;
-
-    let results;
-    if (month && year) {
-      results = await ctx.db
-        .query("transactions")
-        .withIndex("by_user_period", (q) =>
-          q
-            .eq("userId", userId)
-            .eq("competenceYear", year)
-            .eq("competenceMonth", month),
-        )
-        .take(queryLimit);
-    } else {
-      results = await ctx.db
-        .query("transactions")
-        .filter((q) => q.eq(q.field("userId"), userId))
-        .take(queryLimit);
-    }
-
-    if (type) {
-      results = results.filter((t) => t.type === type);
-    }
-    if (cardId) {
-      results = results.filter((t) => t.creditCardId === cardId);
-    }
-
-    results = results.sort((a, b) => b.date - a.date);
-
-    if (limit) {
-      results = results.slice(0, limit);
-    }
-
-    return results;
+    const { userId, type } = args;
+    const current = partsInSaoPaulo(Date.now());
+    const month = args.month ?? current.month;
+    const year = args.year ?? current.year;
+    const results = type
+      ? await ctx.db
+          .query("transactions")
+          .withIndex("by_user_type_period", (q) =>
+            q
+              .eq("userId", userId)
+              .eq("type", type)
+              .eq("competenceYear", year)
+              .eq("competenceMonth", month),
+          )
+          .order("desc")
+          .take(args.limit ?? 50)
+      : await ctx.db
+          .query("transactions")
+          .withIndex("by_user_period", (q) =>
+            q
+              .eq("userId", userId)
+              .eq("competenceYear", year)
+              .eq("competenceMonth", month),
+          )
+          .order("desc")
+          .take(args.limit ?? 50);
+    return results.sort((a, b) => b.date - a.date);
   },
 });
 

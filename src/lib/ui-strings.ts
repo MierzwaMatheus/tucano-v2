@@ -26,6 +26,7 @@ export const FORM_LABELS = {
   VALUE: "Valor (R$)",
   VALUE_REQUIRED: "Valor (R$) *",
   DATE: "Data",
+  DUE_DATE: "Vencimento (opcional)",
   CATEGORY: "Categoria",
   CATEGORY_OPTIONAL: "Categoria (opcional)",
   STATUS: "Status",
@@ -78,6 +79,10 @@ export const SHOPPING_LABELS = {
   ADD_ITEM_BUTTON: "Adicionar Item",
   TO_BUY: "A comprar",
   PURCHASED: "Comprados",
+  COMPLETE_LIST: "Concluir lista",
+  PURCHASE_DATE: "Data da compra",
+  PAYMENT: "Forma de pagamento",
+  CASH: "À vista",
   SEARCH_CATALOG: "Buscar no catálogo",
 } as const;
 
@@ -92,6 +97,7 @@ export const SUMMARY_LABELS = {
   INCOMES: "Receitas",
   EXPENSES: "Despesas",
   BALANCE: "Saldo",
+  FORECAST: "Previsto",
   PENDING: "A pagar",
 } as const;
 
