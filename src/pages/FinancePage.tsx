@@ -17,7 +17,7 @@ import {
   Mail,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { formatBRL, toCents, fromCents } from "../lib/currency";
+import { formatBRL } from "../lib/currency";
 import {
   CATEGORY_SELECT,
   FORM_LABELS,
@@ -37,6 +37,17 @@ import {
   Renewal,
 } from "../components/RenewRecurringDialog";
 import { TransactionForm } from "../components/TransactionForm";
+import { SummaryCard } from "../components/SummaryCard";
+import {
+  addPayload,
+  canSubmit,
+  editPayload,
+  emptyForm,
+  EditableTransaction,
+  formFromTransaction,
+  isInGroup,
+} from "../lib/transactionForm";
+import { errorMessage } from "../lib/errors";
 import {
   FloatingActionButton,
   ResponsiveModal,
@@ -53,15 +64,9 @@ export function FinancePage() {
   const [showAdd, setShowAdd] = useState(false);
   const [showChooser, setShowChooser] = useState(false);
   const [showNewEnvelope, setShowNewEnvelope] = useState(false);
-  const [editTarget, setEditTarget] = useState<{
-    id: Id<"transactions">;
-    name: string;
-    amountCents: number;
-    description?: string;
-    categoryId?: string;
-    status: "pending" | "paid";
-    includeInStats: boolean;
-  } | null>(null);
+  const [editTarget, setEditTarget] = useState<
+    (EditableTransaction & { creditCard?: { name: string } | null }) | null
+  >(null);
   const [deleteTarget, setDeleteTarget] = useState<{
     id: Id<"transactions">;
     hasGroup: boolean;
@@ -82,7 +87,7 @@ export function FinancePage() {
     useQuery(api.transactions.listByPeriod, { month, year }) ?? [];
   const categories = useQuery(api.categories.list, {}) ?? [];
   const creditCards = useQuery(api.creditCards.list) ?? [];
-  const contacts = useQuery(api.contacts.list) ?? [];
+  const contacts = useQuery(api.contacts.list, {}) ?? [];
   const openEnvelopes = useQuery(api.envelopes.listOpen, {}) ?? [];
 
   const addTransaction = useMutation(api.transactions.addTransaction);
@@ -98,23 +103,18 @@ export function FinancePage() {
   const unpaidIncomes = incomes.filter((t) => t.status === "pending");
   const paidIncomes = incomes.filter((t) => t.status === "paid");
 
-  const [form, setForm] = useState({
-    type: "expense" as "income" | "expense",
-    name: "",
-    amount: "",
-    date: new Date().toISOString().split("T")[0],
-    categoryId: "" as string,
-    status: "pending" as "pending" | "paid",
-    isCredit: false,
-    creditCardId: "" as string,
-    contactId: "" as string,
-    envelopeId: "" as string,
-    isRecurring: false,
-    isSubscription: false,
-    installments: "1",
-    includeInStats: true,
-    description: "",
-  });
+  const [form, setForm] = useState(() => emptyForm());
+  const [formError, setFormError] = useState("");
+
+  const cardOptions = useMemo(() => {
+    const cardId = editTarget?.creditCardId;
+    if (!cardId || creditCards.some((c) => c._id === cardId))
+      return creditCards;
+    return [
+      ...creditCards,
+      { _id: cardId, name: editTarget.creditCard?.name ?? "Cartão desativado" },
+    ];
+  }, [creditCards, editTarget]);
 
   const availableCategories = useMemo(
     () => categories.filter((c) => c.type === form.type || c.type === "all"),
@@ -133,53 +133,22 @@ export function FinancePage() {
     }));
   }
 
-  async function handleAdd() {
-    if (!form.name.trim() || !form.amount) return;
-    await addTransaction({
-      type: form.type,
-      name: form.name.trim(),
-      amountCents: toCents(parseFloat(form.amount) || 0),
-      date: new Date(form.date + "T12:00:00").getTime(),
-      categoryId: form.categoryId
-        ? (form.categoryId as Id<"categories">)
-        : undefined,
-      status: form.status,
-      isCredit: form.isCredit,
-      creditCardId:
-        form.isCredit && form.creditCardId
-          ? (form.creditCardId as Id<"creditCards">)
-          : undefined,
-      isRecurring: form.isRecurring,
-      isSubscription: form.isSubscription,
-      installments: parseInt(form.installments) || 1,
-      includeInStats: form.includeInStats,
-      description: form.description || undefined,
-      contactId: form.contactId
-        ? (form.contactId as Id<"contacts">)
-        : undefined,
-      envelopeId:
-        form.envelopeId && !form.isRecurring
-          ? (form.envelopeId as Id<"envelopes">)
-          : undefined,
-    });
+  function closeForm() {
     setShowAdd(false);
-    setForm({
-      type: "expense",
-      name: "",
-      amount: "",
-      date: new Date().toISOString().split("T")[0],
-      categoryId: "",
-      status: "pending",
-      isCredit: false,
-      creditCardId: "",
-      contactId: "",
-      envelopeId: "",
-      isRecurring: false,
-      isSubscription: false,
-      installments: "1",
-      includeInStats: true,
-      description: "",
-    });
+    setEditTarget(null);
+    setForm(emptyForm());
+    setFormError("");
+  }
+
+  async function handleSubmit() {
+    if (!canSubmit(form, !!editTarget && isInGroup(editTarget))) return;
+    try {
+      if (editTarget) await editTransaction(editPayload(form, editTarget));
+      else await addTransaction(addPayload(form));
+      closeForm();
+    } catch (error) {
+      setFormError(errorMessage(error));
+    }
   }
 
   function handleDeleteClick(tx: {
@@ -192,81 +161,12 @@ export function FinancePage() {
     setDeleteMode("single");
   }
 
-  function handleEditClick(tx: {
-    _id: Id<"transactions">;
-    name: string;
-    amountCents: number;
-    description?: string;
-    category?: { name: string; color?: string; icon?: string } | null;
-    contact?: { _id: string } | null;
-    status: "pending" | "paid";
-    includeInStats: boolean;
-  }) {
-    const categoryId = tx.category
-      ? (tx.category as unknown as { _id: string })._id
-      : undefined;
-    setEditTarget({
-      id: tx._id,
-      name: tx.name,
-      amountCents: tx.amountCents,
-      description: tx.description,
-      categoryId,
-      status: tx.status,
-      includeInStats: tx.includeInStats,
-    });
-    setForm((prev) => ({
-      ...prev,
-      name: tx.name,
-      amount: (tx.amountCents / 100).toString(),
-      description: tx.description || "",
-      categoryId: categoryId || "",
-      contactId: tx.contact?._id ?? "",
-      status: tx.status,
-      includeInStats: tx.includeInStats,
-    }));
+  function handleEditClick(
+    tx: EditableTransaction & { creditCard?: { name: string } | null },
+  ) {
+    setEditTarget(tx);
+    setForm(formFromTransaction(tx));
     setShowAdd(true);
-  }
-
-  async function handleEditSubmit() {
-    if (!editTarget || !form.name.trim() || !form.amount) return;
-    try {
-      const amountCents = Math.round(
-        parseFloat(form.amount.replace(",", ".")) * 100,
-      );
-      await editTransaction({
-        id: editTarget.id,
-        name: form.name,
-        amountCents,
-        description: form.description || undefined,
-        categoryId: form.categoryId
-          ? (form.categoryId as Id<"categories">)
-          : undefined,
-        status: form.status,
-        includeInStats: form.includeInStats,
-        contactId: form.contactId ? (form.contactId as Id<"contacts">) : null,
-      });
-      setEditTarget(null);
-      setShowAdd(false);
-      setForm({
-        type: "expense",
-        name: "",
-        amount: "",
-        date: new Date().toISOString().split("T")[0],
-        categoryId: "",
-        status: "pending",
-        isCredit: false,
-        creditCardId: "",
-        contactId: "",
-        envelopeId: "",
-        isRecurring: false,
-        isSubscription: false,
-        installments: "1",
-        includeInStats: true,
-        description: "",
-      });
-    } catch (error) {
-      console.error("Erro ao editar transação:", error);
-    }
   }
 
   return (
@@ -311,6 +211,7 @@ export function FinancePage() {
           <SummaryCard
             label={SUMMARY_LABELS.BALANCE}
             value={summary.balance}
+            forecast={summary.forecast}
             color={summary.balance >= 0 ? "text-accent" : "text-status-error"}
           />
           <SummaryCard
@@ -440,6 +341,7 @@ export function FinancePage() {
           onClose={() => setShowChooser(false)}
           onTransaction={() => {
             setShowChooser(false);
+            setForm(emptyForm());
             setShowAdd(true);
           }}
           onEnvelope={() => {
@@ -473,21 +375,20 @@ export function FinancePage() {
               ? MODAL_TITLES.EDIT_TRANSACTION
               : MODAL_TITLES.NEW_TRANSACTION
           }
-          onClose={() => {
-            setShowAdd(false);
-            setEditTarget(null);
-          }}
+          onClose={closeForm}
           isOpen={showAdd}
         >
           <TransactionForm
             form={form}
             setForm={setForm}
             availableCategories={availableCategories}
-            creditCards={creditCards}
+            creditCards={cardOptions}
             contacts={contacts}
             openEnvelopes={openEnvelopes}
-            onSubmit={editTarget ? handleEditSubmit : handleAdd}
+            error={formError}
+            onSubmit={handleSubmit}
             isEditing={!!editTarget}
+            isGroupMember={!!editTarget && isInGroup(editTarget)}
           />
         </ResponsiveModal>
       )}
@@ -533,23 +434,6 @@ export function FinancePage() {
           )}
         </ConfirmDialog>
       )}
-    </div>
-  );
-}
-
-function SummaryCard({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: number;
-  color: string;
-}) {
-  return (
-    <div className="bg-surface-card rounded-card border border-border-subtle shadow-card p-4">
-      <div className="text-xs text-text-muted mb-0.5">{label}</div>
-      <div className={`font-bold text-lg ${color}`}>{formatBRL(value)}</div>
     </div>
   );
 }
