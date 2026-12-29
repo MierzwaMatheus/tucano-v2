@@ -9,6 +9,9 @@
 - **Fatura**: período = cartão + competência (mês em que fecha). Situação é calculada: aberta, fechada, parcial, paga. `invoicePayments` guarda cada pagamento.
 - **Pagamento**: cobriu o que falta, quita os lançamentos pendentes e guarda quais foram em `settledIds`; não cobriu, fica parcial e nada é quitado. Sem juros nem rolagem inventados. Desfazer devolve `settledIds` a pendente.
 - **Vencimento**: `transactions.dueDate`. No cartão, é o vencimento da fatura. Datas sempre no fuso de São Paulo.
+- **Vencimento efetivo**: só por `effectiveDueDate` (`convex/lib/dueDate.ts`): `dueDate`; sem ele, o da fatura no cartão; em recorrente e parcela, o dia de `date` dentro da competência; no resto, `date`. O backend entrega pronto em `listByPeriodForUser`; a tela não recalcula.
+- **Próximos vencimentos**: `convex/upcoming.ts`. Contas uma a uma e uma linha por fatura, com o valor que falta; receitas à parte. Olha as competências de 3 meses atrás até um mês depois do prazo pedido (até 60 dias). Mais antigo que isso continua no mês dele e na tela de cartões.
+- **Aviso no Telegram**: `convex/dueNotices.ts`, todo dia às 11:00 UTC. Uma mensagem com contas e faturas que vencem hoje, amanhã ou venceram há 1, 3 ou 7 dias. `users.lastDueNoticeDate` impede repetir no dia; envio que falha libera nova tentativa. `users.dueNoticeEnabled` ausente = ligado.
 - **Totais do mês**: só por `convex/lib/monthTotals.ts`. Saldo = recebido − pago. Previsto = tudo que entra − tudo que sai.
 - **Gravar lançamento**: tela, MCP, bot e lista de compras passam por `addTransactionForUser`.
 - **Períodos e datas**: só por `convex/lib/period.ts`.
