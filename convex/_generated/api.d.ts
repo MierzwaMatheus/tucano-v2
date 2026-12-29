@@ -45,6 +45,8 @@ import type * as mcpPatrimonio_wishes from "../mcpPatrimonio/wishes.js";
 import type * as mcpRecurring_handlers from "../mcpRecurring/handlers.js";
 import type * as mcpRecurring_tools from "../mcpRecurring/tools.js";
 import type * as mcpTools from "../mcpTools.js";
+import type * as mcpUpcoming_handlers from "../mcpUpcoming/handlers.js";
+import type * as mcpUpcoming_tools from "../mcpUpcoming/tools.js";
 import type * as patrimonio_bestiary from "../patrimonio/bestiary.js";
 import type * as patrimonio_chest from "../patrimonio/chest.js";
 import type * as patrimonio_core from "../patrimonio/core.js";
@@ -120,6 +122,8 @@ declare const fullApi: ApiFromModules<{
   "mcpRecurring/handlers": typeof mcpRecurring_handlers;
   "mcpRecurring/tools": typeof mcpRecurring_tools;
   mcpTools: typeof mcpTools;
+  "mcpUpcoming/handlers": typeof mcpUpcoming_handlers;
+  "mcpUpcoming/tools": typeof mcpUpcoming_tools;
   "patrimonio/bestiary": typeof patrimonio_bestiary;
   "patrimonio/chest": typeof patrimonio_chest;
   "patrimonio/core": typeof patrimonio_core;
