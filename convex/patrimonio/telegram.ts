@@ -75,16 +75,17 @@ export function buildReleaseMessage(input: { potName: string; amountCents: numbe
   return `Liberado: ${formatCents(input.amountCents)} do pote <b>${escapeHtml(input.potName)}</b>.`;
 }
 
-async function callTelegram(method: string, payload: Record<string, unknown>): Promise<void> {
-  await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
+async function callTelegram(method: string, payload: Record<string, unknown>): Promise<boolean> {
+  const response = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  return response.ok;
 }
 
-export async function sendTelegramMessage(chatId: number, text: string): Promise<void> {
-  await callTelegram("sendMessage", { chat_id: chatId, text, parse_mode: "HTML" });
+export async function sendTelegramMessage(chatId: number, text: string): Promise<boolean> {
+  return await callTelegram("sendMessage", { chat_id: chatId, text, parse_mode: "HTML" });
 }
 
 export const getTelegramIdForUser = internalQuery({

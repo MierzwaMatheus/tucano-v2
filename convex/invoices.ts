@@ -307,6 +307,27 @@ export async function listPayableInvoicesForUser(
   return payableInvoices(card, await cardLedgers(ctx, card), now);
 }
 
+export async function summarizeInvoicesInPeriods(
+  ctx: DbCtx,
+  cards: Card[],
+  periods: Period[],
+  now: number,
+): Promise<{ card: Card; invoice: InvoiceSummary }[]> {
+  return await Promise.all(
+    cards.flatMap((card) =>
+      periods.map(async (period) => ({
+        card,
+        invoice: summarizeInvoice(
+          card,
+          period,
+          await invoiceLedger(ctx, card, period),
+          now,
+        ),
+      })),
+    ),
+  );
+}
+
 const invoiceArgs = {
   cardId: v.id("creditCards"),
   month: v.number(),

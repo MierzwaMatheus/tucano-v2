@@ -16,11 +16,13 @@ import type * as contacts from "../contacts.js";
 import type * as creditCards from "../creditCards.js";
 import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
+import type * as dueNotices from "../dueNotices.js";
 import type * as envelopes from "../envelopes.js";
 import type * as gatekeyRevocations from "../gatekeyRevocations.js";
 import type * as http from "../http.js";
 import type * as invoices from "../invoices.js";
 import type * as lib_currentUser from "../lib/currentUser.js";
+import type * as lib_dueDate from "../lib/dueDate.js";
 import type * as lib_envelopeRefs from "../lib/envelopeRefs.js";
 import type * as lib_gatekey from "../lib/gatekey.js";
 import type * as lib_gatekeyServer from "../lib/gatekeyServer.js";
@@ -43,6 +45,8 @@ import type * as mcpPatrimonio_wishes from "../mcpPatrimonio/wishes.js";
 import type * as mcpRecurring_handlers from "../mcpRecurring/handlers.js";
 import type * as mcpRecurring_tools from "../mcpRecurring/tools.js";
 import type * as mcpTools from "../mcpTools.js";
+import type * as mcpUpcoming_handlers from "../mcpUpcoming/handlers.js";
+import type * as mcpUpcoming_tools from "../mcpUpcoming/tools.js";
 import type * as patrimonio_bestiary from "../patrimonio/bestiary.js";
 import type * as patrimonio_chest from "../patrimonio/chest.js";
 import type * as patrimonio_core from "../patrimonio/core.js";
@@ -71,6 +75,7 @@ import type * as telegramHelpers from "../telegramHelpers.js";
 import type * as telegramUseCases from "../telegramUseCases.js";
 import type * as telegramWebhook from "../telegramWebhook.js";
 import type * as transactions from "../transactions.js";
+import type * as upcoming from "../upcoming.js";
 import type * as users from "../users.js";
 
 import type {
@@ -88,11 +93,13 @@ declare const fullApi: ApiFromModules<{
   creditCards: typeof creditCards;
   crons: typeof crons;
   dashboard: typeof dashboard;
+  dueNotices: typeof dueNotices;
   envelopes: typeof envelopes;
   gatekeyRevocations: typeof gatekeyRevocations;
   http: typeof http;
   invoices: typeof invoices;
   "lib/currentUser": typeof lib_currentUser;
+  "lib/dueDate": typeof lib_dueDate;
   "lib/envelopeRefs": typeof lib_envelopeRefs;
   "lib/gatekey": typeof lib_gatekey;
   "lib/gatekeyServer": typeof lib_gatekeyServer;
@@ -115,6 +122,8 @@ declare const fullApi: ApiFromModules<{
   "mcpRecurring/handlers": typeof mcpRecurring_handlers;
   "mcpRecurring/tools": typeof mcpRecurring_tools;
   mcpTools: typeof mcpTools;
+  "mcpUpcoming/handlers": typeof mcpUpcoming_handlers;
+  "mcpUpcoming/tools": typeof mcpUpcoming_tools;
   "patrimonio/bestiary": typeof patrimonio_bestiary;
   "patrimonio/chest": typeof patrimonio_chest;
   "patrimonio/core": typeof patrimonio_core;
@@ -143,6 +152,7 @@ declare const fullApi: ApiFromModules<{
   telegramUseCases: typeof telegramUseCases;
   telegramWebhook: typeof telegramWebhook;
   transactions: typeof transactions;
+  upcoming: typeof upcoming;
   users: typeof users;
 }>;
 

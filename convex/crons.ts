@@ -45,4 +45,11 @@ crons.daily(
   {},
 );
 
+crons.daily(
+  "daily due date notice",
+  { hourUTC: 11, minuteUTC: 0 },
+  internal.dueNotices.sendDailyDueNotice,
+  {},
+);
+
 export default crons;

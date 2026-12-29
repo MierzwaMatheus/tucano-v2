@@ -15,6 +15,7 @@ import {
   MonthTotals,
   withPartialPayments,
 } from "./lib/monthTotals";
+import { effectiveDueDate } from "./lib/dueDate";
 import { formatDate, partsInSaoPaulo, Period } from "./lib/mcpHelpers";
 import {
   addMonths,
@@ -49,13 +50,19 @@ export async function listByPeriodForUser(
     .collect();
 
   return await Promise.all(
-    txs.map(async (tx) => ({
-      ...tx,
-      category: tx.categoryId ? await ctx.db.get(tx.categoryId) : null,
-      creditCard: tx.creditCardId ? await ctx.db.get(tx.creditCardId) : null,
-      contact: tx.contactId ? await ctx.db.get(tx.contactId) : null,
-      envelope: await envelopeLabel(ctx, tx.envelopeId),
-    })),
+    txs.map(async (tx) => {
+      const creditCard = tx.creditCardId
+        ? await ctx.db.get(tx.creditCardId)
+        : null;
+      return {
+        ...tx,
+        effectiveDueDate: effectiveDueDate(tx, creditCard),
+        category: tx.categoryId ? await ctx.db.get(tx.categoryId) : null,
+        creditCard,
+        contact: tx.contactId ? await ctx.db.get(tx.contactId) : null,
+        envelope: await envelopeLabel(ctx, tx.envelopeId),
+      };
+    }),
   );
 }
 
