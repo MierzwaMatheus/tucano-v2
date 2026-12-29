@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { query, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "./lib/currentUser";
 import { Id } from "./_generated/dataModel";
+import { monthTotals } from "./lib/monthTotals";
+import { addMonths } from "./lib/period";
 
 /**
  * Dashboard data query with N+1 query optimizations.
@@ -31,6 +33,8 @@ const LIMITS = {
   TOP_ITEMS: 5,
   RECURRING_ITEMS: 10,
   RECURRING_THRESHOLD: 3,
+  AVERAGE_MONTHS: 3,
+  HISTORY_MONTHS: 6,
   PRICE_HISTORY_WINDOW: 10,
 } as const;
 
@@ -93,6 +97,7 @@ interface Overview {
     expense: number;
     balance: number;
     pending: number;
+    forecast: number;
   };
   previous3MonthsAvg: {
     income: number;
@@ -120,15 +125,6 @@ interface DashboardData {
   balanceHistory: BalanceHistoryItem[];
   recurringItems: RecurringItem[];
   averageTicketCents: number;
-}
-
-function getPreviousMonth(
-  month: number,
-  year: number,
-  offset: number,
-): { month: number; year: number } {
-  const d = new Date(year, month - 1 - offset, 1);
-  return { month: d.getMonth() + 1, year: d.getFullYear() };
 }
 
 function calculateAvgPrice(priceHistory: PriceHistoryEntry[]): number {
@@ -177,119 +173,63 @@ export async function getDashboardDataForUser(
       .take(LIMITS.LISTS_PER_MONTH);
   };
 
-  const [
-    currentMonthTxs,
-    currentMonthLists,
-    prev1,
-    prev2,
-    prev3,
-    prev4,
-    prev5,
-  ] = await Promise.all([
-    getTransactionsByPeriod(month, year),
-    getShoppingListsByPeriod(month, year),
-    getTransactionsByPeriod(
-      getPreviousMonth(month, year, 1).month,
-      getPreviousMonth(month, year, 1).year,
-    ),
-    getTransactionsByPeriod(
-      getPreviousMonth(month, year, 2).month,
-      getPreviousMonth(month, year, 2).year,
-    ),
-    getTransactionsByPeriod(
-      getPreviousMonth(month, year, 3).month,
-      getPreviousMonth(month, year, 3).year,
-    ),
-    getTransactionsByPeriod(
-      getPreviousMonth(month, year, 4).month,
-      getPreviousMonth(month, year, 4).year,
-    ),
-    getTransactionsByPeriod(
-      getPreviousMonth(month, year, 5).month,
-      getPreviousMonth(month, year, 5).year,
-    ),
+  const periods = Array.from({ length: LIMITS.HISTORY_MONTHS }, (_, i) =>
+    addMonths({ month, year }, -i),
+  );
+  const [txsByMonth, listsByMonth] = await Promise.all([
+    Promise.all(periods.map((p) => getTransactionsByPeriod(p.month, p.year))),
+    Promise.all(periods.map((p) => getShoppingListsByPeriod(p.month, p.year))),
   ]);
+  const currentMonthTxs = txsByMonth[0];
+  const currentMonthLists = listsByMonth[0];
+  const totalsByMonth = txsByMonth.map((txs) => monthTotals(txs));
+  const current = totalsByMonth[0];
 
-  const allPreviousTxs = [prev1, prev2, prev3, prev4, prev5].flat();
-  const allTxs = [...currentMonthTxs, ...allPreviousTxs];
-
-  const categoryMap = new Map<string, { amount: number; count: number }>();
-  let currentIncome = 0;
-  let currentExpense = 0;
-  let currentPending = 0;
-  let previousIncome = 0;
-  let previousExpense = 0;
-  const monthlyBalances = new Map<
-    string,
-    { income: number; expense: number }
-  >();
-
-  for (const tx of allTxs) {
-    const key = `${tx.competenceYear}-${tx.competenceMonth}`;
-    const monthData = monthlyBalances.get(key) || { income: 0, expense: 0 };
-
-    if (tx.type === "income") {
-      if (tx.competenceYear === year && tx.competenceMonth === month) {
-        currentIncome += tx.amountCents;
-      } else {
-        previousIncome += tx.amountCents;
-      }
-      monthData.income += tx.amountCents;
-    } else {
-      if (tx.competenceYear === year && tx.competenceMonth === month) {
-        currentExpense += tx.amountCents;
-        if (tx.status === "pending") {
-          currentPending += tx.amountCents;
-        }
-      } else {
-        previousExpense += tx.amountCents;
-      }
-      monthData.expense += tx.amountCents;
-    }
-
-    if (tx.categoryId && tx.includeInStats) {
-      const prev = categoryMap.get(tx.categoryId.toString()) || {
-        amount: 0,
-        count: 0,
-      };
-      categoryMap.set(tx.categoryId.toString(), {
-        amount: prev.amount + tx.amountCents,
-        count: prev.count + 1,
-      });
-    }
-
-    monthlyBalances.set(key, monthData);
-  }
+  const previousTotals = totalsByMonth
+    .slice(1, LIMITS.AVERAGE_MONTHS + 1)
+    .filter((_, i) => txsByMonth[i + 1].length > 0);
+  const averageOf = (key: "totalIncome" | "totalExpense" | "balance") =>
+    previousTotals.length > 0
+      ? Math.round(
+          previousTotals.reduce((sum, totals) => sum + totals[key], 0) /
+            previousTotals.length,
+        )
+      : 0;
+  const average = {
+    income: averageOf("totalIncome"),
+    expense: averageOf("totalExpense"),
+    balance: averageOf("balance"),
+  };
 
   const overview: Overview = {
     currentMonth: {
-      income: currentIncome,
-      expense: currentExpense,
-      balance: currentIncome - currentExpense,
-      pending: currentPending,
+      income: current.totalIncome,
+      expense: current.totalExpense,
+      balance: current.balance,
+      pending: current.pending,
+      forecast: current.forecast,
     },
-    previous3MonthsAvg: {
-      income: Math.round(previousIncome / 3),
-      expense: Math.round(previousExpense / 3),
-      balance: Math.round((previousIncome - previousExpense) / 3),
-    },
+    previous3MonthsAvg: average,
     trend: {
-      income: currentIncome > previousIncome / 3 ? "up" : "down",
-      expense: currentExpense > previousExpense / 3 ? "up" : "down",
+      income: current.totalIncome > average.income ? "up" : "down",
+      expense: current.totalExpense > average.expense ? "up" : "down",
     },
   };
 
-  const allListsPromises = [];
-  for (let i = 1; i <= 6; i++) {
-    const { month: m, year: y } = getPreviousMonth(month, year, i);
-    allListsPromises.push(getShoppingListsByPeriod(m, y));
+  const categoryMap = new Map<string, { amount: number; count: number }>();
+  for (const tx of currentMonthTxs) {
+    if (tx.type !== "expense" || !tx.includeInStats || !tx.categoryId) continue;
+    const previous = categoryMap.get(tx.categoryId) ?? { amount: 0, count: 0 };
+    categoryMap.set(tx.categoryId, {
+      amount: previous.amount + tx.amountCents,
+      count: previous.count + 1,
+    });
   }
-  const allListsResults = await Promise.all(allListsPromises);
-  const allLists = allListsResults.flat();
 
   const allShoppingItems = await ctx.db
     .query("shoppingItems")
     .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
     .take(LIMITS.TOTAL_SHOPPING_ITEMS);
 
   const itemsByListId = new Map<string, typeof allShoppingItems>();
@@ -393,10 +333,10 @@ export async function getDashboardDataForUser(
 
   const avgPriceHistory: AvgPriceHistoryItem[] = [];
 
-  for (let i = 5; i >= 0; i--) {
-    const { month: m, year: y } = getPreviousMonth(month, year, i);
-    const listsInMonth = allLists.filter(
-      (l) => l.month === m && l.year === y && l.status === "completed",
+  for (let i = LIMITS.HISTORY_MONTHS - 1; i >= 0; i--) {
+    const { month: m, year: y } = periods[i];
+    const listsInMonth = listsByMonth[i].filter(
+      (l) => l.status === "completed",
     );
 
     let totalPrice = 0;
@@ -455,45 +395,39 @@ export async function getDashboardDataForUser(
         : 0;
   }
 
-  const balanceHistory: BalanceHistoryItem[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const { month: m, year: y } = getPreviousMonth(month, year, i);
-    const key = `${y}-${m}`;
-    const monthData = monthlyBalances.get(key) || { income: 0, expense: 0 };
-    balanceHistory.push({
-      month: m,
-      year: y,
-      balanceCents: monthData.income - monthData.expense,
-    });
-  }
+  const balanceHistory: BalanceHistoryItem[] = periods
+    .map((p, i) => ({ ...p, balanceCents: totalsByMonth[i].balance }))
+    .reverse();
+
+  const purchases = new Map<string, { months: Set<number>; cents: number }>();
+  listsByMonth.forEach((lists, monthOffset) => {
+    for (const list of lists) {
+      for (const item of itemsByListId.get(list._id) ?? []) {
+        if (!item.catalogItemId) continue;
+        if (!item.isPurchased && list.status !== "completed") continue;
+        const entry = purchases.get(item.catalogItemId) ?? {
+          months: new Set<number>(),
+          cents: 0,
+        };
+        entry.months.add(monthOffset);
+        entry.cents += item.totalCents;
+        purchases.set(item.catalogItemId, entry);
+      }
+    }
+  });
 
   const recurringItems: RecurringItem[] = [];
-  const catalogPurchaseCount = new Map<string, number>();
-
-  for (const item of allShoppingItems) {
-    if (item.catalogItemId) {
-      const key = item.catalogItemId.toString();
-      const count = catalogPurchaseCount.get(key) || 0;
-      catalogPurchaseCount.set(key, count + 1);
-    }
-  }
-
-  for (const [catalogId, count] of catalogPurchaseCount) {
+  for (const [catalogId, { months, cents }] of purchases) {
     const catalog = catalogMap.get(catalogId);
-    if (catalog && count >= LIMITS.RECURRING_THRESHOLD) {
-      const currentMonthItem = flattenedCurrentItems.find(
-        (i) => i.catalogItemId?.toString() === catalogId,
-      );
-
-      recurringItems.push({
-        name: catalog.name,
-        unit: catalog.defaultUnit,
-        purchasedInLast6Months: count,
-        avgMonthlySpendCents: Math.round((catalog.lastPriceCents * count) / 6),
-        boughtThisMonth: !!currentMonthItem,
-        lastPrice: catalog.lastPriceCents,
-      });
-    }
+    if (!catalog || months.size < LIMITS.RECURRING_THRESHOLD) continue;
+    recurringItems.push({
+      name: catalog.name,
+      unit: catalog.defaultUnit,
+      purchasedInLast6Months: months.size,
+      avgMonthlySpendCents: Math.round(cents / LIMITS.HISTORY_MONTHS),
+      boughtThisMonth: months.has(0),
+      lastPrice: catalog.lastPriceCents,
+    });
   }
 
   recurringItems.sort(
