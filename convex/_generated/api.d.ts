@@ -21,6 +21,7 @@ import type * as gatekeyRevocations from "../gatekeyRevocations.js";
 import type * as http from "../http.js";
 import type * as invoices from "../invoices.js";
 import type * as lib_currentUser from "../lib/currentUser.js";
+import type * as lib_dueDate from "../lib/dueDate.js";
 import type * as lib_envelopeRefs from "../lib/envelopeRefs.js";
 import type * as lib_gatekey from "../lib/gatekey.js";
 import type * as lib_gatekeyServer from "../lib/gatekeyServer.js";
@@ -93,6 +94,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   invoices: typeof invoices;
   "lib/currentUser": typeof lib_currentUser;
+  "lib/dueDate": typeof lib_dueDate;
   "lib/envelopeRefs": typeof lib_envelopeRefs;
   "lib/gatekey": typeof lib_gatekey;
   "lib/gatekeyServer": typeof lib_gatekeyServer;
