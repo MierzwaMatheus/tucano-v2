@@ -24,6 +24,8 @@ const applicationTables = {
     name: v.optional(v.string()),
     photoUrl: v.optional(v.string()),
     telegramId: v.optional(v.string()),
+    dueNoticeEnabled: v.optional(v.boolean()),
+    lastDueNoticeDate: v.optional(v.string()),
     createdAt: v.optional(v.number()),
   })
     .index("by_email", ["email"])
