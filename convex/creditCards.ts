@@ -2,7 +2,6 @@ import { v, ObjectType } from "convex/values";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
-import { findRenewal, Renewal } from "./transactions";
 import { getOwned, requireUserId } from "./lib/ownership";
 
 export async function listCardsForUser(ctx: QueryCtx, userId: Id<"users">) {
@@ -144,13 +143,7 @@ export async function payInvoiceForUser(
 
   const own = items.filter((t) => t.userId === userId);
   await Promise.all(own.map((t) => ctx.db.patch(t._id, { status: "paid" })));
-
-  const renewals: Renewal[] = [];
-  for (const t of own) {
-    const renewal = await findRenewal(ctx.db, { ...t, status: "paid" });
-    if (renewal) renewals.push(renewal);
-  }
-  return { count: own.length, renewals };
+  return { count: own.length };
 }
 
 export const payFatura = mutation({

@@ -9,7 +9,6 @@ import {
   addTransactionForUser,
   deleteTransactionForUser,
   editTransactionForUser,
-  renewRecurringForUser,
   summarizeForUser,
   toggleStatusForUser,
 } from "./transactions";
@@ -82,7 +81,7 @@ async function activeCategories(db: Db, user: UserId) {
     .collect();
 }
 
-async function resolveCategory(
+export async function resolveCategory(
   db: Db,
   user: UserId,
   ref: string,
@@ -95,7 +94,7 @@ async function resolveCategory(
   return pickOne(fitting, ref, "Categoria", (c) => c.name);
 }
 
-async function resolveCard(db: Db, user: UserId, ref: string) {
+export async function resolveCard(db: Db, user: UserId, ref: string) {
   const cards = await db
     .query("creditCards")
     .withIndex("by_user", (q) => q.eq("userId", user))
@@ -104,7 +103,7 @@ async function resolveCard(db: Db, user: UserId, ref: string) {
   return pickOne(cards, ref, "Cartão", (c) => c.name);
 }
 
-async function resolveContact(db: Db, user: UserId, ref: string) {
+export async function resolveContact(db: Db, user: UserId, ref: string) {
   const contacts = await db
     .query("contacts")
     .withIndex("by_user", (q) => q.eq("userId", user))
@@ -207,10 +206,6 @@ async function viewOf(
 
 async function viewsOf(db: Db, txs: Doc<"transactions">[]) {
   return await Promise.all(txs.map((tx) => viewOf(db, tx)));
-}
-
-function renewalHint(month: number, year: number) {
-  return `Esta foi a última ocorrência da recorrência (${formatPeriod(month, year)}). Pergunte ao usuário se quer renovar por mais 12 meses (renew_recurring).`;
 }
 
 const TYPE_TO_DB = { despesa: "expense", receita: "income" } as const;
@@ -609,7 +604,7 @@ export const addTransaction = internalMutation({
       return {
         first: await viewOf(ctx.db, first),
         totalAmount: toReais(amountCents),
-        occurrences: args.recurring ? 12 : installments,
+        occurrences: args.recurring ? group.length : installments,
         ...(envelope && envelope.status === "closed"
           ? { warning: `O envelope "${envelope.name}" está fechado.` }
           : {}),
@@ -691,38 +686,11 @@ export const setTransactionPaid = internalMutation({
       );
       const target = args.paid ? "paid" : "pending";
       const changed = tx.status !== target;
-      let renewal: string | undefined;
-      if (changed) {
-        const result = await toggleStatusForUser(ctx, args.userId, {
-          id: tx._id,
-        });
-        if (result.renewal)
-          renewal = renewalHint(result.renewal.month, result.renewal.year);
-      }
+      if (changed) await toggleStatusForUser(ctx, args.userId, { id: tx._id });
       const after = await ctx.db.get(tx._id);
       return {
         changed,
         transaction: await viewOf(ctx.db, after!),
-        ...(renewal ? { renewal } : {}),
-      };
-    }),
-});
-
-export const renewRecurring = internalMutation({
-  args: { userId, transaction: v.string(), month: v.optional(v.string()) },
-  handler: async (ctx, args) =>
-    asToolError(async () => {
-      const tx = await resolveTransaction(
-        ctx.db,
-        args.userId,
-        args.transaction,
-        args.month,
-      );
-      const r = await renewRecurringForUser(ctx, args.userId, { id: tx._id });
-      return {
-        name: tx.name,
-        created: r.created,
-        until: formatPeriod(r.untilMonth, r.untilYear),
       };
     }),
 });
@@ -770,15 +738,6 @@ export const payInvoice = internalMutation({
         month: formatPeriod(period.month, period.year),
         paidCount: r.count,
         total: toReais(txs.reduce((s, t) => s + t.amountCents, 0)),
-        renewals: r.renewals.map(
-          (x) => `${x.name} (${formatPeriod(x.month, x.year)})`,
-        ),
-        ...(r.renewals.length
-          ? {
-              renewalHint:
-                "Essas recorrências chegaram à última ocorrência. Pergunte ao usuário se quer renovar cada uma por mais 12 meses (renew_recurring).",
-            }
-          : {}),
       };
     }),
 });

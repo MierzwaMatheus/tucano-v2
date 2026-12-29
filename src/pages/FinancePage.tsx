@@ -32,10 +32,6 @@ import { MONTHS } from "../lib/dates";
 import { MonthNavigator } from "../components/MonthNavigator";
 import { CategorySelect } from "../components/CategorySelect";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import {
-  RenewRecurringDialog,
-  Renewal,
-} from "../components/RenewRecurringDialog";
 import { TransactionForm } from "../components/TransactionForm";
 import {
   FloatingActionButton,
@@ -66,7 +62,6 @@ export function FinancePage() {
     id: Id<"transactions">;
     hasGroup: boolean;
   } | null>(null);
-  const [renewal, setRenewal] = useState<Renewal | null>(null);
   const [deleteMode, setDeleteMode] = useState<"single" | "thisAndFuture">(
     "single",
   );
@@ -122,8 +117,7 @@ export function FinancePage() {
   );
 
   async function handleToggle(id: Id<"transactions">) {
-    const result = await toggleStatus({ id });
-    if (result?.renewal) setRenewal(result.renewal);
+    await toggleStatus({ id });
   }
 
   function toggleSection(section: keyof typeof expandedSections) {
@@ -457,13 +451,6 @@ export function FinancePage() {
         >
           <EnvelopeForm onSaved={() => setShowNewEnvelope(false)} />
         </ResponsiveModal>
-      )}
-
-      {renewal && (
-        <RenewRecurringDialog
-          renewal={renewal}
-          onDone={() => setRenewal(null)}
-        />
       )}
 
       {showAdd && (

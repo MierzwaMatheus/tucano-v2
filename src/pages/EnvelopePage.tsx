@@ -25,10 +25,6 @@ import {
 } from "../lib/envelopes";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PixPayModal } from "../components/PixPayModal";
-import {
-  RenewRecurringDialog,
-  Renewal,
-} from "../components/RenewRecurringDialog";
 import { ResponsiveModal } from "../components/FloatingActionButton";
 import { EnvelopeForm } from "../components/envelopes/EnvelopeForm";
 import { AddTransactionsModal } from "../components/envelopes/AddTransactionsModal";
@@ -90,7 +86,6 @@ function EnvelopeView({ envelopeId }: { envelopeId: Id<"envelopes"> }): JSX.Elem
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [unlinkTarget, setUnlinkTarget] = useState<EnvelopeTx | null>(null);
   const [payContact, setPayContact] = useState<Doc<"contacts"> | null>(null);
-  const [renewal, setRenewal] = useState<Renewal | null>(null);
 
   if (detail === undefined || detail === null) {
     return (
@@ -107,8 +102,7 @@ function EnvelopeView({ envelopeId }: { envelopeId: Id<"envelopes"> }): JSX.Elem
   const [inputYear, inputMonth] = toDateInput(envelope.date).split("-").map(Number);
 
   async function handleMarkPaid(id: Id<"transactions">): Promise<void> {
-    const result = await toggleStatus({ id });
-    if (result?.renewal) setRenewal(result.renewal);
+    await toggleStatus({ id });
   }
 
   async function handleUnlink(tx: EnvelopeTx): Promise<void> {
@@ -324,9 +318,6 @@ function EnvelopeView({ envelopeId }: { envelopeId: Id<"envelopes"> }): JSX.Elem
         />
       )}
 
-      {renewal && (
-        <RenewRecurringDialog renewal={renewal} onDone={() => setRenewal(null)} />
-      )}
     </>
   );
 }
