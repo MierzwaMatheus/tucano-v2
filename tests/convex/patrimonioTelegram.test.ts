@@ -14,7 +14,7 @@ import {
 } from "../../convex/patrimonio/telegram";
 
 const OWNER = "777";
-process.env.TELEGRAM_SECRET = OWNER;
+process.env.TELEGRAM_WEBHOOK_SECRET = OWNER;
 process.env.TELEGRAM_BOT_TOKEN = "bot-token";
 
 const modules = {
