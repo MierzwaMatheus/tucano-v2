@@ -179,3 +179,33 @@ describe("funções públicas", () => {
     expect(view).toMatchObject({ netCents: 1800 });
   });
 });
+
+describe("faturas em aberto com pagamento parcial", () => {
+  test("desconta o parcial e o estorno; quitação antiga não desconta de novo", async () => {
+    const { t, userId } = await setup();
+    const creditCardId = await t.run((c) =>
+      c.db.insert("creditCards", { userId, name: "Nu", closingDay: 10, paymentDay: 20, isEnabled: true, createdAt: 1 }),
+    );
+    const card = { isCredit: true, creditCardId };
+    const settled = await t.run((c) =>
+      c.db.insert("transactions", {
+        userId, type: "expense", name: "antiga", amountCents: 700, date: 1, status: "paid", ...card,
+        isRecurring: false, includeInStats: true, competenceMonth: 11, competenceYear: 2026, createdAt: 1,
+      }),
+    );
+    await tx(t, userId, 2026, 11, 2000, card);
+    await tx(t, userId, 2026, 12, 10000, card);
+    await tx(t, userId, 2026, 12, 1000, { ...card, type: "income" });
+    await tx(t, userId, 2027, 1, 5000, { ...card, installmentGroupId: "p", totalInstallments: 3 });
+    const pay = (year, month, amountCents, settledIds = []) =>
+      t.run((c) =>
+        c.db.insert("invoicePayments", { userId, creditCardId, year, month, amountCents, paidAt: 1, settledIds, createdAt: 1 }),
+      );
+    await pay(2026, 11, 700, [settled]);
+    await pay(2026, 12, 4000);
+    await pay(2027, 1, 1500);
+    const parts = await t.run((c) => computeNetWorthParts(c, userId, NOW));
+    expect(parts.openInvoices).toBe(7000);
+    expect(parts.futureInstallments).toBe(3500);
+  });
+});

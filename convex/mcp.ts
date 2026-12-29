@@ -28,6 +28,7 @@ Como o app se comporta:
 - Parcelado: o valor informado é o TOTAL, dividido entre os meses. "12x de 100" = amount 1200 com installments 12.
 - Recorrente: cria 12 meses com o mesmo valor. Ao pagar a última ocorrência, o resultado traz "renewal": pergunte se o usuário quer renovar e só então use renew_recurring.
 - Cartão: compra no dia do fechamento ou depois cai na fatura do mês seguinte. Um lançamento pode não estar no mês atual: procure com "month".
+- Fatura: o mês dela é o do fechamento. Pagamento parcial não quita lançamento nenhum; receita no cartão é estorno e abate do total. Compra lançada depois da fatura paga reabre só a diferença.
 - Data e cartão de um lançamento não são editáveis: para trocar, apague e lance de novo (com confirmação).
 - Nome ambíguo ou não encontrado volta como erro com as opções e nada é gravado: escolha a opção certa ou pergunte ao usuário.
 - Lista de compras: marcar o ÚLTIMO item como comprado conclui a lista e lança a despesa sozinho. Não lance essa compra de novo com add_transaction. Desmarcar um item ou reabrir a lista apaga essa despesa.
@@ -45,7 +46,7 @@ Patrimônio (sala de espera, potes e jogo):
 - XP do herói nunca cai, e o construído da fortaleza também não.
 - Confirme com o usuário ANTES de: retirada, concluir meta e abrir baú com pergaminho. Não invente valor, pote nem gatilho: pergunte o que faltar.
 
-Confirme com o usuário ANTES de: apagar qualquer coisa, pagar fatura, concluir ou reabrir lista, desativar cartão, categoria ou contato, e lançamentos em lote vindos de arquivo, foto ou extrato (mostre a tabela primeiro). Não invente valor, cartão nem categoria: pergunte o que faltar. Depois de gravar, diga em uma linha o que foi gravado.`;
+Confirme com o usuário ANTES de: apagar qualquer coisa, pagar fatura, desfazer pagamento de fatura, concluir ou reabrir lista, desativar cartão, categoria ou contato, e lançamentos em lote vindos de arquivo, foto ou extrato (mostre a tabela primeiro). Não invente valor, cartão nem categoria: pergunte o que faltar. Depois de gravar, diga em uma linha o que foi gravado.`;
 
 export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
   name: "tucano",
@@ -109,7 +110,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     list_cards: tool({
       title: "Cartões",
       description:
-        "Cartões de crédito ativos, com dia de fechamento e vencimento.",
+        "Cartões de crédito (active false = desativado), com limite usado e disponível, a fatura que pede atenção agora (invoiceToWatch), a atual e a próxima.",
       annotations: readOnly,
       scope: READ,
       handler: async (ctx, _args, user) =>
@@ -118,12 +119,25 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     get_invoice: tool({
       title: "Fatura do cartão",
       description:
-        "Lançamentos, total e valor pendente da fatura de um cartão no mês.",
+        "Fatura de um cartão: situação (aberta, fechada, parcial, paga), total, pago, falta, fechamento, vencimento, pagamentos feitos e lançamentos. Sem month, traz a que pede atenção agora: a fechada mais antiga em aberto ou, sem nenhuma, a atual.",
       args: { card: v.string(), month },
       annotations: readOnly,
       scope: READ,
       handler: async (ctx, args, user) =>
         ctx.runQuery(internal.mcpTools.invoice, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    list_payable_invoices: tool({
+      title: "Faturas a pagar",
+      description:
+        "Faturas com algo a pagar, até a atual, inclusive de meses esquecidos e de cartões desativados. Sem card, olha todos os cartões.",
+      args: { card: v.optional(v.string()) },
+      annotations: readOnly,
+      scope: READ,
+      handler: async (ctx, args, user) =>
+        ctx.runQuery(internal.mcpTools.payableInvoices, {
           userId: user.userId,
           ...args,
         }),
@@ -299,12 +313,30 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     pay_invoice: tool({
       title: "Pagar fatura",
       description:
-        "Marca como pagos todos os lançamentos pendentes da fatura do cartão no mês. Confirme antes.",
-      args: { card: v.string(), month },
-      annotations: { ...destructive, idempotentHint: true },
+        "Registra um pagamento da fatura. Sem amount, paga tudo o que falta; sem date, vale hoje; sem month, vale a fatura que pede atenção agora. Cobriu o que falta: quita os lançamentos. Não cobriu: a fatura fica parcial. Confirme antes o mês, o valor e a data.",
+      args: {
+        card: v.string(),
+        month,
+        amount: v.optional(v.number()),
+        date: v.optional(v.string()),
+      },
+      annotations: destructive,
       scope: WRITE,
       handler: async (ctx, args, user) =>
         ctx.runMutation(internal.mcpTools.payInvoice, {
+          userId: user.userId,
+          ...args,
+        }),
+    }),
+    undo_invoice_payment: tool({
+      title: "Desfazer pagamento de fatura",
+      description:
+        "Desfaz um pagamento de fatura (payment = id que vem em get_invoice) e devolve a pendente o que ele quitou. Confirme antes.",
+      args: { payment: v.string() },
+      annotations: destructive,
+      scope: WRITE,
+      handler: async (ctx, args, user) =>
+        ctx.runMutation(internal.mcpTools.undoInvoicePayment, {
           userId: user.userId,
           ...args,
         }),
@@ -337,11 +369,11 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
         }),
     }),
     manage_card: tool({
-      title: "Criar, editar ou desativar cartão",
+      title: "Criar, editar, desativar ou reativar cartão",
       description:
-        "create (name, closingDay, paymentDay), update (card + campos) ou deactivate (card). Desativar: confirme antes.",
+        "create (name, closingDay, paymentDay), update (card + campos; limit 0 tira o limite), deactivate (card) ou reactivate (card). Mudar fechamento ou vencimento vale só para compras novas. Desativar: confirme antes; o resultado diz quanto falta pagar (remaining), e a fatura continua pagável.",
       args: {
-        action: manageAction,
+        action: v.union(manageAction, v.literal("reactivate")),
         card: v.optional(v.string()),
         name: v.optional(v.string()),
         closingDay: v.optional(v.number()),

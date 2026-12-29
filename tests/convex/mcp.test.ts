@@ -322,3 +322,51 @@ describe("datas no fuso de São Paulo", () => {
     expect(() => parsePeriod("2026-13")).toThrow();
   });
 });
+
+describe("faturas pelo MCP", () => {
+  test("paga em parte, completa, desfaz e desativa com valor pendente, sempre em reais", async () => {
+    const t = setup();
+    const a = await newUser(t);
+    const cardId = await a.asUser.mutation(api.creditCards.create, {
+      name: "Nubank", closingDay: 10, paymentDay: 20, creditLimitCents: 100000,
+    });
+    await t.run((c) =>
+      c.db.insert("transactions", {
+        userId: a.userId, type: "expense", name: "Tênis", amountCents: 30000, date: Date.UTC(2025, 0, 5, 15),
+        status: "pending", isCredit: true, creditCardId: cardId, isRecurring: false, includeInStats: true,
+        competenceMonth: 1, competenceYear: 2025, createdAt: 1,
+      }),
+    );
+
+    const list = await a.call("list_cards");
+    expect(list.data.cards[0]).toMatchObject({
+      usedLimit: 300, availableLimit: 700, invoiceToWatch: { month: "2025-01", remaining: 300, overdue: true },
+    });
+    const payable = await a.call("list_payable_invoices");
+    expect(payable.data).toMatchObject({ totalRemaining: 300, invoices: [{ card: "Nubank", month: "2025-01" }] });
+
+    const partial = await a.call("pay_invoice", { card: "nubank", amount: 100.5, date: "2025-01-15" });
+    expect(partial.data).toMatchObject({ month: "2025-01", status: "parcial", paid: 100.5, remaining: 199.5 });
+    expect((await a.call("pay_invoice", { card: "nubank", amount: 200 })).isError).toBe(true);
+
+    const off = await a.call("manage_card", { action: "deactivate", card: "nubank" });
+    expect(off.data.remaining).toBe(199.5);
+    const full = await a.call("pay_invoice", { card: "nubank", month: "2025-01" });
+    expect(full.data).toMatchObject({ status: "paga", paidNow: 199.5, paidCount: 1 });
+
+    const invoice = await a.call("get_invoice", { card: "nubank", month: "2025-01" });
+    expect(invoice.data.payments.map((p) => [p.amount, p.canUndo])).toEqual([[100.5, false], [199.5, true]]);
+    expect(invoice.data.payments[0].date).toBe("2025-01-15");
+    const undone = await a.call("undo_invoice_payment", { payment: full.data.paymentId });
+    expect(undone.data).toMatchObject({ status: "parcial", undoneAmount: 199.5, reopenedCount: 1, remaining: 199.5 });
+
+    const b = await newUser(t);
+    expect((await b.call("undo_invoice_payment", { payment: partial.data.paymentId })).isError).toBe(true);
+
+    expect((await a.call("manage_card", { action: "reactivate", card: "nubank" })).isError).toBe(false);
+    expect((await a.call("manage_card", { action: "update", card: "nubank", limit: 0 })).isError).toBe(false);
+    const after = (await a.call("list_cards")).data.cards[0];
+    expect(after).toMatchObject({ active: true, name: "Nubank", closingDay: 10 });
+    expect(after.limit).toBeUndefined();
+  });
+});

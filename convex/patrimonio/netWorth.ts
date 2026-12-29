@@ -11,6 +11,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { requireUserId } from "../lib/ownership";
 import { asToolError, parsePeriod, pickOne, toCents } from "../lib/mcpHelpers";
 import { netWorth, weekStartFor, type NetWorthInput } from "../lib/patrimonio";
+import { groupByCard, outstandingPartialCents, signedCents } from "../invoices";
+import { periodIndex } from "../lib/period";
 import { awardXp } from "./core";
 import type { InvestmentKind, NetWorthView } from "./types";
 
@@ -46,6 +48,54 @@ function requireName(name: string | undefined): string {
   return trimmed;
 }
 
+async function cardDebts(
+  ctx: DbCtx,
+  userId: UserId,
+  current: { month: number; year: number },
+): Promise<{ openInvoices: number; futureInstallments: number }> {
+  const fromYear = current.year - INVOICE_LOOKBACK_YEARS;
+  const transactions = await ctx.db
+    .query("transactions")
+    .withIndex("by_user_period", (q) =>
+      q.eq("userId", userId).gte("competenceYear", fromYear),
+    )
+    .collect();
+  const payments = await ctx.db
+    .query("invoicePayments")
+    .withIndex("by_user_period", (q) => q.eq("userId", userId).gte("year", fromYear))
+    .collect();
+
+  const currentIndex = periodIndex(current);
+  const debts = new Map<string, { index: number; cents: number }>();
+  const add = (index: number, source: string, cents: number) => {
+    const key = `${index}:${source}`;
+    debts.set(key, { index, cents: (debts.get(key)?.cents ?? 0) + cents });
+  };
+  for (const t of transactions) {
+    if (t.status !== "pending") continue;
+    const index = periodIndex({ month: t.competenceMonth, year: t.competenceYear });
+    const isInstallment = !!t.installmentGroupId && (t.totalInstallments ?? 1) > 1;
+    const counts =
+      index <= currentIndex
+        ? t.isCredit && (t.type === "expense" || !!t.creditCardId)
+        : t.type === "expense" && isInstallment;
+    if (counts) add(index, t.creditCardId ?? "none", signedCents(t));
+  }
+  for (const index of new Set(payments.map(periodIndex)))
+    for (const [cardId, cardPayments] of groupByCard(
+      payments.filter((p) => periodIndex(p) === index),
+    ))
+      add(index, cardId, -outstandingPartialCents(cardPayments));
+
+  let openInvoices = 0;
+  let futureInstallments = 0;
+  for (const { index, cents } of debts.values()) {
+    if (index <= currentIndex) openInvoices += Math.max(0, cents);
+    else futureInstallments += Math.max(0, cents);
+  }
+  return { openInvoices, futureInstallments };
+}
+
 export async function computeNetWorthParts(
   ctx: DbCtx,
   userId: UserId,
@@ -68,28 +118,10 @@ export async function computeNetWorthParts(
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect()
   ).filter((l) => l.isActive);
-  const expenses = await ctx.db
-    .query("transactions")
-    .withIndex("by_user_type_period", (q) =>
-      q
-        .eq("userId", userId)
-        .eq("type", "expense")
-        .gte("competenceYear", year - INVOICE_LOOKBACK_YEARS),
-    )
-    .collect();
-
-  const inPast = (t: Doc<"transactions">) =>
-    t.competenceYear < year || (t.competenceYear === year && t.competenceMonth <= month);
-  let openInvoices = 0;
-  let futureInstallments = 0;
-  for (const t of expenses) {
-    if (t.status !== "pending") continue;
-    if (inPast(t)) {
-      if (t.isCredit) openInvoices += t.amountCents;
-    } else if (t.installmentGroupId && (t.totalInstallments ?? 1) > 1) {
-      futureInstallments += t.amountCents;
-    }
-  }
+  const { openInvoices, futureInstallments } = await cardDebts(ctx, userId, {
+    month,
+    year,
+  });
 
   return {
     pots: pots

@@ -19,6 +19,7 @@ import type * as dashboard from "../dashboard.js";
 import type * as envelopes from "../envelopes.js";
 import type * as gatekeyRevocations from "../gatekeyRevocations.js";
 import type * as http from "../http.js";
+import type * as invoices from "../invoices.js";
 import type * as lib_currentUser from "../lib/currentUser.js";
 import type * as lib_envelopeRefs from "../lib/envelopeRefs.js";
 import type * as lib_gatekey from "../lib/gatekey.js";
@@ -83,6 +84,7 @@ declare const fullApi: ApiFromModules<{
   envelopes: typeof envelopes;
   gatekeyRevocations: typeof gatekeyRevocations;
   http: typeof http;
+  invoices: typeof invoices;
   "lib/currentUser": typeof lib_currentUser;
   "lib/envelopeRefs": typeof lib_envelopeRefs;
   "lib/gatekey": typeof lib_gatekey;

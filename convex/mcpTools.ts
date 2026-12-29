@@ -16,10 +16,18 @@ import {
 import {
   createCardForUser,
   disableCardForUser,
-  listInvoiceForUser,
+  enableCardForUser,
   payInvoiceForUser,
   updateCardForUser,
 } from "./creditCards";
+import {
+  getCardSummaryForUser,
+  getInvoiceForUser,
+  InvoiceSummary,
+  listPayableInvoicesForUser,
+  summarizeCardsForUser,
+  undoInvoicePaymentForUser,
+} from "./invoices";
 import {
   createCategoryForUser,
   deactivateCategoryForUser,
@@ -50,6 +58,7 @@ import { removeCatalogItemForUser } from "./productCatalog";
 import { getDashboardDataForUser } from "./dashboard";
 import {
   asToolError,
+  formatDate,
   formatPeriod,
   meansNone,
   normalizeText,
@@ -102,6 +111,50 @@ async function resolveCard(db: Db, user: UserId, ref: string) {
     .filter((q) => q.eq(q.field("isEnabled"), true))
     .collect();
   return pickOne(cards, ref, "Cartão", (c) => c.name);
+}
+
+async function resolveAnyCard(db: Db, user: UserId, ref: string) {
+  const cards = await db
+    .query("creditCards")
+    .withIndex("by_user", (q) => q.eq("userId", user))
+    .collect();
+  const wanted = normalizeText(ref);
+  const enabled = cards.filter((c) => c.isEnabled);
+  const matchesEnabled =
+    !cards.some((c) => c._id === ref) &&
+    enabled.some((c) => normalizeText(c.name).includes(wanted));
+  return pickOne(matchesEnabled ? enabled : cards, ref, "Cartão", (c) => c.name);
+}
+
+const INVOICE_STATUS_LABEL = {
+  open: "aberta",
+  closed: "fechada",
+  partial: "parcial",
+  paid: "paga",
+} as const;
+
+function invoiceView(invoice: InvoiceSummary) {
+  return {
+    month: formatPeriod(invoice.month, invoice.year),
+    status: INVOICE_STATUS_LABEL[invoice.status],
+    total: toReais(invoice.totalCents),
+    paid: toReais(invoice.paidCents),
+    remaining: toReais(invoice.remainingCents),
+    closingDate: formatDate(invoice.closingDate),
+    dueDate: formatDate(invoice.dueDate),
+    overdue: invoice.isOverdue,
+  };
+}
+
+async function invoicePeriod(
+  ctx: { db: Db },
+  user: UserId,
+  cardId: Id<"creditCards">,
+  monthText: string | undefined,
+) {
+  if (monthText?.trim()) return parsePeriod(monthText);
+  const { focus } = await getCardSummaryForUser(ctx, user, { cardId });
+  return { month: focus.month, year: focus.year };
 }
 
 async function resolveContact(db: Db, user: UserId, ref: string) {
@@ -272,20 +325,25 @@ export const dashboard = internalQuery({
 export const listCards = internalQuery({
   args: { userId },
   handler: async (ctx, args) => {
-    const cards = await ctx.db
-      .query("creditCards")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId))
-      .filter((q) => q.eq(q.field("isEnabled"), true))
-      .collect();
+    const cards = await summarizeCardsForUser(ctx, args.userId);
     return {
       cards: cards.map((c) => ({
         id: c._id,
         name: c.name,
+        active: c.isEnabled,
         closingDay: c.closingDay,
         paymentDay: c.paymentDay,
-        ...(c.creditLimitCents !== undefined
+        ...(c.creditLimitCents !== null
           ? { limit: toReais(c.creditLimitCents) }
           : {}),
+        usedLimit: toReais(c.usedLimitCents),
+        ...(c.availableLimitCents !== null
+          ? { availableLimit: toReais(c.availableLimitCents) }
+          : {}),
+        invoiceToWatch: invoiceView(c.focus),
+        currentInvoice: invoiceView(c.current),
+        nextInvoice: invoiceView(c.next),
+        payableInvoices: c.payableCount,
       })),
     };
   },
@@ -295,22 +353,56 @@ export const invoice = internalQuery({
   args: { userId, card: v.string(), month: v.optional(v.string()) },
   handler: async (ctx, args) =>
     asToolError(async () => {
-      const card = await resolveCard(ctx.db, args.userId, args.card);
-      const period = parsePeriod(args.month);
-      const txs = await listInvoiceForUser(ctx, args.userId, {
+      const card = await resolveAnyCard(ctx.db, args.userId, args.card);
+      const period = await invoicePeriod(ctx, args.userId, card._id, args.month);
+      const found = await getInvoiceForUser(ctx, args.userId, {
         cardId: card._id,
         ...period,
       });
       return {
         card: card.name,
-        month: formatPeriod(period.month, period.year),
-        total: toReais(txs.reduce((s, t) => s + t.amountCents, 0)),
-        pending: toReais(
-          txs
-            .filter((t) => t.status === "pending")
-            .reduce((s, t) => s + t.amountCents, 0),
+        ...invoiceView(found),
+        payments: found.payments.map((p) => ({
+          id: p._id,
+          amount: toReais(p.amountCents),
+          date: formatDate(p.paidAt),
+          canUndo: p.canUndo,
+        })),
+        transactions: await viewsOf(ctx.db, found.items),
+      };
+    }),
+});
+
+export const payableInvoices = internalQuery({
+  args: { userId, card: v.optional(v.string()) },
+  handler: async (ctx, args) =>
+    asToolError(async () => {
+      const cards = args.card
+        ? [await resolveAnyCard(ctx.db, args.userId, args.card)]
+        : await ctx.db
+            .query("creditCards")
+            .withIndex("by_user", (q) => q.eq("userId", args.userId))
+            .collect();
+      const perCard = await Promise.all(
+        cards.map(async (card) =>
+          (
+            await listPayableInvoicesForUser(ctx, args.userId, {
+              cardId: card._id,
+            })
+          ).map((found) => ({ card, found })),
         ),
-        transactions: await viewsOf(ctx.db, txs),
+      );
+      const all = perCard
+        .flat()
+        .sort((a, b) => a.found.dueDate - b.found.dueDate);
+      return {
+        totalRemaining: toReais(
+          all.reduce((sum, { found }) => sum + found.remainingCents, 0),
+        ),
+        invoices: all.map(({ card, found }) => ({
+          card: card.name,
+          ...invoiceView(found),
+        })),
       };
     }),
 });
@@ -752,24 +844,33 @@ export const deleteTransaction = internalMutation({
 });
 
 export const payInvoice = internalMutation({
-  args: { userId, card: v.string(), month: v.optional(v.string()) },
+  args: {
+    userId,
+    card: v.string(),
+    month: v.optional(v.string()),
+    amount: v.optional(v.number()),
+    date: v.optional(v.string()),
+  },
   handler: async (ctx, args) =>
     asToolError(async () => {
-      const card = await resolveCard(ctx.db, args.userId, args.card);
-      const period = parsePeriod(args.month);
+      const card = await resolveAnyCard(ctx.db, args.userId, args.card);
+      const period = await invoicePeriod(ctx, args.userId, card._id, args.month);
       const r = await payInvoiceForUser(ctx, args.userId, {
         cardId: card._id,
         ...period,
+        amountCents: args.amount !== undefined ? toCents(args.amount) : undefined,
+        paidAt: args.date ? parseDate(args.date).ms : undefined,
       });
-      const txs = await listInvoiceForUser(ctx, args.userId, {
+      const found = await getInvoiceForUser(ctx, args.userId, {
         cardId: card._id,
         ...period,
       });
       return {
         card: card.name,
-        month: formatPeriod(period.month, period.year),
+        ...invoiceView(found),
+        paymentId: r.paymentId,
+        paidNow: toReais(r.amountCents),
         paidCount: r.count,
-        total: toReais(txs.reduce((s, t) => s + t.amountCents, 0)),
         renewals: r.renewals.map(
           (x) => `${x.name} (${formatPeriod(x.month, x.year)})`,
         ),
@@ -779,6 +880,25 @@ export const payInvoice = internalMutation({
                 "Essas recorrências chegaram à última ocorrência. Pergunte ao usuário se quer renovar cada uma por mais 12 meses (renew_recurring).",
             }
           : {}),
+      };
+    }),
+});
+
+export const undoInvoicePayment = internalMutation({
+  args: { userId, payment: v.string() },
+  handler: async (ctx, args) =>
+    asToolError(async () => {
+      const paymentId = ctx.db.normalizeId("invoicePayments", args.payment);
+      if (!paymentId) throw new ConvexError("Pagamento não encontrado.");
+      const undone = await undoInvoicePaymentForUser(ctx, args.userId, {
+        paymentId,
+      });
+      const found = await getInvoiceForUser(ctx, args.userId, undone);
+      return {
+        card: found.card.name,
+        ...invoiceView(found),
+        undoneAmount: toReais(undone.amountCents),
+        reopenedCount: undone.restored,
       };
     }),
 });
@@ -851,7 +971,7 @@ function checkDay(day: number | undefined, label: string) {
 export const manageCard = internalMutation({
   args: {
     userId,
-    action: vManageAction,
+    action: v.union(vManageAction, v.literal("reactivate")),
     card: v.optional(v.string()),
     name: v.optional(v.string()),
     closingDay: v.optional(v.number()),
@@ -864,7 +984,7 @@ export const manageCard = internalMutation({
       const closingDay = checkDay(args.closingDay, "Fechamento");
       const paymentDay = checkDay(args.paymentDay, "Vencimento");
       const creditLimitCents =
-        args.limit !== undefined ? toCents(args.limit, "Limite") : undefined;
+        args.limit ? toCents(args.limit, "Limite") : undefined;
       if (args.action === "create") {
         if (!args.name || closingDay === undefined || paymentDay === undefined)
           throw new ConvexError(
@@ -880,7 +1000,7 @@ export const manageCard = internalMutation({
         return { id, name: args.name, action: args.action };
       }
       if (!args.card) throw new ConvexError("Informe o cartão.");
-      const card = await resolveCard(ctx.db, args.userId, args.card);
+      const card = await resolveAnyCard(ctx.db, args.userId, args.card);
       if (args.action === "update") {
         await updateCardForUser(ctx, args.userId, {
           id: card._id,
@@ -888,10 +1008,20 @@ export const manageCard = internalMutation({
           closingDay,
           paymentDay,
           color: args.color,
-          creditLimitCents,
+          creditLimitCents: args.limit === 0 ? null : creditLimitCents,
         });
+      } else if (args.action === "reactivate") {
+        await enableCardForUser(ctx, args.userId, { id: card._id });
       } else {
-        await disableCardForUser(ctx, args.userId, { id: card._id });
+        const { owedCents } = await disableCardForUser(ctx, args.userId, {
+          id: card._id,
+        });
+        return {
+          id: card._id,
+          name: card.name,
+          action: args.action,
+          remaining: toReais(owedCents),
+        };
       }
       return {
         id: card._id,
