@@ -38,4 +38,11 @@ crons.daily(
   {},
 );
 
+crons.daily(
+  "generate upcoming recurring occurrences",
+  { hourUTC: 3, minuteUTC: 25 },
+  internal.recurring.generateUpcoming,
+  {},
+);
+
 export default crons;
