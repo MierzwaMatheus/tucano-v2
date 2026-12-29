@@ -34,7 +34,7 @@ export function RecurringForm({ rule, onSaved }: Props): JSX.Element {
   const update = useMutation(api.recurring.update);
   const categories = useQuery(api.categories.list, {}) ?? [];
   const cards = useQuery(api.creditCards.list, {}) ?? [];
-  const contacts = useQuery(api.contacts.list) ?? [];
+  const contacts = useQuery(api.contacts.list, {}) ?? [];
 
   const months = monthOptions(rule?.start ?? { month: 1, year: 2000 });
   const [from, setFrom] = useState(months[0]);
