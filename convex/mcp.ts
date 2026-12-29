@@ -31,7 +31,7 @@ Como o app se comporta:
 - Vencimento (dueDate): opcional à vista; no cartão é sempre o da fatura. Trocar data ou cartão em edit_transaction recalcula o mês e o vencimento; em parcela ou recorrência, data e cartão não mudam em um mês só.
 - Nome ambíguo ou não encontrado volta como erro com as opções e nada é gravado: escolha a opção certa ou pergunte ao usuário.
 - Lista de compras: marcar o ÚLTIMO item como comprado conclui a lista e lança a despesa sozinho. Não lance essa compra de novo com add_transaction. Desmarcar um item ou reabrir a lista apaga essa despesa.
-- complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Apagar uma lista não apaga a despesa que ela lançou.
+- complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Editar ou apagar item de lista concluída atualiza a despesa dela. Apagar uma lista não apaga a despesa que ela lançou.
 - Item sem preço herda o último preço, unidade e marca do catálogo; produto novo sem preço entra com R$ 0,00 (avise o usuário).
 - Envelope: agrupa os lançamentos de um mesmo evento (ex. "Saída 13/12", "Natal em família"), com um tipo (ex. "Saída com amigos") para somar e tirar a média no ano; total líquido = despesas menos receitas, e parcelado entra e sai inteiro. Podem existir vários envelopes abertos ao mesmo tempo.
 - Nenhum lançamento entra num envelope sozinho: só vincule (parâmetro envelope de add_transaction, link_transactions) quando o usuário citar o envelope. Se um gasto que ele está lançando parecer de um envelope ABERTO (compare nome, descrição, tipo e data com list_envelopes), SUGIRA ("Isso parece da Saída 13/12, acrescento no envelope?") e só vincule depois do sim. Apagar envelope só desvincula os lançamentos.
@@ -105,7 +105,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     get_dashboard: tool({
       title: "Painel de dados",
       description:
-        "Painel do mês: comparação com a média de 3 meses, gastos por categoria, saldo dos últimos 6 meses, variação de preços e itens recorrentes. Todos os valores vêm em CENTAVOS.",
+        "Painel do mês: totais e comparação com a média dos 3 meses anteriores, gastos do mês por categoria, saldo dos últimos 6 meses, variação de preços e itens recorrentes. Todos os valores vêm em CENTAVOS.",
       args: { month },
       annotations: readOnly,
       scope: READ,
@@ -432,10 +432,12 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     complete_shopping_list: tool({
       title: "Concluir lista",
       description:
-        "Conclui a lista e lança como despesa paga o total de todos os itens. Confirme antes.",
+        "Conclui a lista e lança como despesa o total de todos os itens. Sem card, entra paga no mês da lista; com card, entra pendente na fatura da data (date). category é a categoria da despesa. Confirme antes.",
       args: {
         list: v.string(),
         date: v.optional(v.string()),
+        category: v.optional(v.string()),
+        card: v.optional(v.string()),
       },
       annotations: destructive,
       scope: WRITE,

@@ -1050,20 +1050,40 @@ export const editShoppingList = internalMutation({
 });
 
 export const completeShoppingList = internalMutation({
-  args: { userId, list: v.string(), date: v.optional(v.string()) },
+  args: {
+    userId,
+    list: v.string(),
+    date: v.optional(v.string()),
+    category: v.optional(v.string()),
+    card: v.optional(v.string()),
+  },
   handler: async (ctx, args) =>
     asToolError(async () => {
       const list = await resolveList(ctx.db, args.userId, args.list);
       const alreadyCompleted = list.status === "completed";
+      const category = args.category
+        ? await resolveCategory(ctx.db, args.userId, args.category, "expense")
+        : null;
+      const card = args.card
+        ? await resolveCard(ctx.db, args.userId, args.card)
+        : null;
       const txId = await completeListForUser(ctx, args.userId, {
         id: list._id,
         completedAt: parseDate(args.date).ms,
+        categoryId: category?._id,
+        creditCardId: card?._id,
       });
+      const expense = txId ? await ctx.db.get(txId) : null;
       return {
         list: list.name,
         alreadyCompleted,
         expenseAmount: toReais(list.totalCents),
-        ...(txId ? { transactionId: txId } : {}),
+        ...(expense
+          ? {
+              transactionId: expense._id,
+              expense: await viewOf(ctx.db, expense),
+            }
+          : {}),
       };
     }),
 });
@@ -1272,9 +1292,9 @@ export const editShoppingItem = internalMutation({
         quantity: after.quantity,
         unitPrice: toReais(after.unitPriceCents),
         total: toReais(after.totalCents),
-        ...(list.status === "completed"
+        ...(list.transactionId && (await ctx.db.get(list.transactionId))
           ? {
-              note: "A lista já está concluída: a despesa lançada por ela não foi atualizada.",
+              note: "A lista já está concluída: a despesa lançada por ela foi atualizada.",
             }
           : {}),
       };
