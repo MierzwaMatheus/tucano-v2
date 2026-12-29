@@ -72,6 +72,7 @@ import type * as telegramHelpers from "../telegramHelpers.js";
 import type * as telegramUseCases from "../telegramUseCases.js";
 import type * as telegramWebhook from "../telegramWebhook.js";
 import type * as transactions from "../transactions.js";
+import type * as upcoming from "../upcoming.js";
 import type * as users from "../users.js";
 
 import type {
@@ -145,6 +146,7 @@ declare const fullApi: ApiFromModules<{
   telegramUseCases: typeof telegramUseCases;
   telegramWebhook: typeof telegramWebhook;
   transactions: typeof transactions;
+  upcoming: typeof upcoming;
   users: typeof users;
 }>;
 
