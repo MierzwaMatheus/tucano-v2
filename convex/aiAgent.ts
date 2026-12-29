@@ -1,4 +1,5 @@
-import { httpAction } from "./_generated/server";
+import { ConvexError } from "convex/values";
+import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import * as useCases from "./telegramUseCases";
@@ -40,7 +41,8 @@ Siga o passo a passo para entender e processar cada solicitação:
 - **Receita**: "recebi 3000 de salário", "ganhei bônus de 500"
 - **Despesa no cartão**: "gastei 200 no Nubank", "comprei no cartão Nubank 300"
 - **Parcelas**: "gastei 1000 em 5x no cartão", "comprei TV 3000 em 10x"
-- **Assinatura/Recorrente**: "assinei Netflix 55", "plano mensal de 30"
+- **Recorrente**: "aluguel de 1500 todo mês", "academia 90 por mês"
+- **Assinatura**: "assinei Netflix 55 no Nubank", "plano mensal de 30"
 - **Com competência**: "gastei 200 em março", "conta de luz de fevereiro"
 
 #### 3. ENVELOPES
@@ -72,9 +74,9 @@ Retorne APENAS JSON válido com este formato:
 - "query_all_lists": {}
 
 #### Transações:
-- "transaction_add": {"type": "income"|"expense", "amountCents": number, "name": string, "categoryName"?: string, "description"?: string, "isPaid"?: boolean, "envelopeName"?: string, "suggestEnvelope"?: string}
-- "transaction_add_credit": {"type": "income"|"expense", "amountCents": number, "name": string, "cardName": string, "categoryName"?: string, "installments"?: number, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean, "envelopeName"?: string, "suggestEnvelope"?: string}
-- "transaction_add_recurring": {"type": "income"|"expense", "amountCents": number, "name": string, "isSubscription": boolean, "categoryName"?: string, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean}
+- "transaction_add": {"type": "income"|"expense", "amountCents": number, "name": string, "categoryName"?: string, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean, "envelopeName"?: string, "suggestEnvelope"?: string}
+- "transaction_add_credit": {"type": "income"|"expense", "amountCents": number, "name": string, "cardName": string, "categoryName"?: string, "installments"?: number, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "envelopeName"?: string, "suggestEnvelope"?: string}
+- "transaction_add_recurring": {"type": "income"|"expense", "amountCents": number, "name": string, "isSubscription": boolean, "cardName"?: string, "categoryName"?: string, "description"?: string, "competenceMonth"?: number, "competenceYear"?: number, "isPaid"?: boolean}
 
 #### Envelopes:
 - "envelope_create": {"name": string, "typeName": string, "description"?: string}
@@ -102,10 +104,11 @@ Retorne APENAS JSON válido com este formato:
 - "recebi", "ganhei", "receita" = income
 - Para cartão: identifique o nome do cartão (Nubank, Itaú, etc) e use transaction_add_credit
 - Para parcelas: "em 3x", "5x", "parcelado" = installments
-- Para recorrente: "assinatura", "mensal", "recorrente", "plano" = isSubscription
+- Para o que se repete todo mês ("todo mês", "mensal", "recorrente", "assinatura", "plano"): use transaction_add_recurring. isSubscription é true só para assinatura de serviço (Netflix, academia, plano); aluguel, salário e contas fixas são false
+- Recorrente no cartão: preencha "cardName" em transaction_add_recurring; sem cartão citado, não preencha
 - Para pagamento: se o usuário dizer "já pago", "paguei", "foi pago" → isPaid: true
 - Por padrão: transações são criadas como "pendente" (pending), não como pagas
-- Apenas transações à vista (sem cartão) podem ser criadas como "pagas" (paid) se explicitamente mencionado
+- Compra no cartão é sempre pendente até a fatura ser paga: nunca use isPaid com cartão, nem com "comprei" ou "paguei no cartão"
 
 #### Para envelopes (REGRA):
 - Nenhum lançamento entra num envelope sozinho. Use "envelopeName" em transaction_add/transaction_add_credit SOMENTE quando o usuário citar o envelope na própria mensagem (ex.: "gastei 50 de uber na saída 13/12"). Lançamento recorrente nunca leva envelope.
@@ -119,8 +122,8 @@ Retorne APENAS JSON válido com este formato:
 - "300" = 30000 centavos
 
 #### Para datas:
-- Se não especificado, use mês/ano atual
-- "de março", "de março/2026" = competência específica
+- Se a pessoa não disser o mês, NÃO preencha competenceMonth nem competenceYear: o sistema usa o mês atual ou, no cartão, a fatura certa pelo dia de fechamento
+- "de março", "de março/2026" = competenceMonth 3 (e competenceYear, se ela disser o ano)
 
 #### Para cartões:
 - O modelo deve reconhecer nomes comuns: Nubank, Itaú, Bradesco, Santander, etc.
@@ -223,7 +226,10 @@ function validateActionParams(
   }
 
   if (action === "envelope_create") {
-    if (typeof params.name !== "string" || typeof params.typeName !== "string") {
+    if (
+      typeof params.name !== "string" ||
+      typeof params.typeName !== "string"
+    ) {
       throw new Error("envelope_create: name and typeName are required");
     }
   }
@@ -270,335 +276,282 @@ export function parseActionParams(
 
 export { validateActionParams };
 
-export const processMessage = httpAction(async (ctx, request) => {
+const GENERIC_ERROR =
+  "⚠️ Não consegui concluir agora. Tente de novo em instantes.";
+
+export async function answerMessage(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  messageText: string,
+): Promise<string> {
   try {
-    const body = await request.json();
-    const { message, userId, transcription } = body as {
-      message?: string;
-      userId: Id<"users">;
-      transcription?: string;
-    };
+    return await runAssistant(ctx, userId, messageText);
+  } catch (error) {
+    if (error instanceof ConvexError && typeof error.data === "string")
+      return `⚠️ ${error.data}`;
+    console.error("[AI Agent] Falha ao processar a mensagem");
+    return GENERIC_ERROR;
+  }
+}
 
-    const messageText = transcription || message;
-
-    if (!messageText || !userId) {
-      return new Response("Mensagem ou userId ausente", { status: 400 });
-    }
-
-    await ctx.runMutation(
-      internal.telegramHelpers.addMessageToContextInternal,
-      {
-        userId,
-        role: "user",
-        content: messageText,
-      },
-    );
-
-    const categories = await ctx.runQuery(
-      internal.telegramHelpers.getCategoriesInternal,
-      { userId },
-    );
-
-    const cards = await ctx.runQuery(
-      internal.telegramHelpers.getCreditCardsInternal,
-      { userId },
-    );
-
-    const conversationHistory = await ctx.runQuery(
-      internal.telegramHelpers.getUserConversationContextInternal,
-      { userId },
-    );
-
-    const openEnvelopes = await ctx.runQuery(
-      internal.telegramEnvelopes.listOpenInternal,
-      { userId },
-    );
-
-    const categoryList = categories.map((c) => c.name).join(", ");
-    const envelopeList = openEnvelopes
-      .map(
-        (e) =>
-          `${e.name} (tipo ${e.typeName}, ${new Date(e.date).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}${e.description ? `, ${e.description}` : ""})`,
-      )
-      .join("; ");
-    const cardList = cards.map((c) => c.name).join(", ");
-
-    const historyContext =
-      conversationHistory.length > 0
-        ? `\n\n### HISTÓRICO RECENTE (últimas ${conversationHistory.length} mensagens):\n${conversationHistory.map((m) => `${m.role === "user" ? "Usuário" : "Assistente"}: ${m.content}`).join("\n")}`
-        : "";
-
-    let response: Response;
-    let lastError: Error | null = null;
-
-    const enrichedPrompt = `${SYSTEM_PROMPT}\n\n### CATEGORIAS CADASTRADAS DO USUÁRIO:\n${categoryList || "Nenhuma categoria cadastrada"}\n\n### CARTÕES CADASTRADOS DO USUÁRIO:\n${cardList || "Nenhum cartão cadastrado"}\n\n_use estes nomes de cartões para buscar o cardName correto_\n\n### ENVELOPES ABERTOS DO USUÁRIO:\n${envelopeList || "Nenhum envelope aberto"}${historyContext}`;
-
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        response = await fetch(
-          "https://openrouter.ai/api/v1/chat/completions",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-              "Content-Type": "application/json",
-              "HTTP-Referer": "https://tucano-finas.app",
-              "X-Title": "Tucano Finanças",
-            },
-            body: JSON.stringify({
-              model: "qwen/qwen3.5-9b",
-              messages: [
-                { role: "system", content: enrichedPrompt },
-                { role: "user", content: messageText },
-              ],
-              temperature: 0.3,
-              max_tokens: 500,
-            }),
-          },
-        );
-
-        if (response.ok) break;
-
-        const errorText = await response.text();
-        lastError = new Error(`OpenRouter error: ${response.status}`);
-
-        if (response.status === 503) {
-          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-          continue;
-        }
-
-        return new Response(
-          JSON.stringify({
-            error: "Erro na API OpenRouter",
-            details: errorText,
-          }),
-          { status: 500 },
-        );
-      } catch (e) {
-        lastError = e instanceof Error ? e : new Error(String(e));
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-      }
-    }
-
-    if (!response!) {
-      return new Response(
-        JSON.stringify({
-          error: "Serviço de IA indisponível",
-          details: lastError?.message ?? "Erro desconhecido",
-        }),
-        { status: 500 },
-      );
-    }
-
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-
-    if (!content) {
-      console.error("[AI Agent] Resposta vazia da IA");
-      return new Response(JSON.stringify({ error: "Sem resposta da IA" }), {
-        status: 500,
-      });
-    }
-
-    let parsed: {
-      action: string;
-      params: Record<string, unknown>;
-      userMessage: string;
-    };
-
+async function requestCompletion(
+  systemPrompt: string,
+  messageText: string,
+): Promise<string | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const jsonMatch = content.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
-        throw new Error("No JSON found");
-      }
-      parsed = JSON.parse(jsonMatch[0]);
-      console.log("[AI Agent] Ação parseada:", parsed.action);
-    } catch (e) {
-      console.error("[AI Agent] Erro ao parsear JSON:", e);
-      parsed = {
-        action: "unknown",
-        params: {},
-        userMessage: "Não consegui entender sua solicitação. Pode reformular?",
-      };
-    }
-
-    const rawParams = parsed.params;
-    const params = parseActionParams(parsed.action, rawParams);
-
-    try {
-      validateActionParams(parsed.action, params);
-    } catch (validationError) {
-      console.error("[AI Agent] Erro de validação:", validationError);
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: "Parâmetros inválidos",
-          details:
-            validationError instanceof Error
-              ? validationError.message
-              : String(validationError),
-        }),
-        { status: 400 },
-      );
-    }
-
-    let actionResult = "";
-
-    if (parsed.action === "shopping_list_create") {
-      actionResult = await useCases.executeShoppingListCreate(ctx, userId, {
-        name: params.name as string,
-        month: params.month as number | undefined,
-        year: params.year as number | undefined,
-        budgetCents: params.budgetCents as number | undefined,
-      });
-    } else if (parsed.action === "shopping_item_add") {
-      actionResult = await useCases.executeShoppingItemAdd(ctx, userId, {
-        listName: params.listName as string | undefined,
-        name: params.name as string,
-        quantity: params.quantity as number | undefined,
-        unit: params.unit as string | undefined,
-        unitPriceCents: params.unitPriceCents as number | undefined,
-      });
-    } else if (parsed.action === "transaction_add") {
-      actionResult = await useCases.executeTransactionAdd(ctx, userId, {
-        type: params.type as "income" | "expense",
-        amountCents: params.amountCents as number,
-        name: params.name as string,
-        categoryName: params.categoryName as string | undefined,
-        description: params.description as string | undefined,
-        isPaid: params.isPaid as boolean | undefined,
-        envelopeName: params.envelopeName as string | undefined,
-        suggestEnvelope: params.suggestEnvelope as string | undefined,
-      });
-    } else if (parsed.action === "query_month_summary") {
-      actionResult = await useCases.executeQueryMonthSummary(ctx, userId);
-    } else if (parsed.action === "query_active_lists") {
-      actionResult = await useCases.executeQueryActiveLists(ctx, userId);
-    } else if (parsed.action === "query_credit_cards") {
-      actionResult = await useCases.executeQueryCreditCards(ctx, userId);
-    } else if (parsed.action === "query_categories") {
-      actionResult = await useCases.executeQueryCategories(ctx, userId);
-    } else if (parsed.action === "transaction_add_credit") {
-      actionResult = await useCases.executeTransactionAddCredit(ctx, userId, {
-        type: params.type as "income" | "expense",
-        amountCents: params.amountCents as number,
-        name: params.name as string,
-        cardName: params.cardName as string,
-        installments: params.installments as number | undefined,
-        description: params.description as string | undefined,
-        categoryName: params.categoryName as string | undefined,
-        competenceMonth: params.competenceMonth as number | undefined,
-        competenceYear: params.competenceYear as number | undefined,
-        isPaid: params.isPaid as boolean | undefined,
-        envelopeName: params.envelopeName as string | undefined,
-        suggestEnvelope: params.suggestEnvelope as string | undefined,
-      });
-    } else if (parsed.action === "transaction_add_recurring") {
-      actionResult = await useCases.executeTransactionAddRecurring(
-        ctx,
-        userId,
+      const response = await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
         {
-          type: params.type as "income" | "expense",
-          amountCents: params.amountCents as number,
-          name: params.name as string,
-          isSubscription: params.isSubscription as boolean,
-          description: params.description as string | undefined,
-          categoryName: params.categoryName as string | undefined,
-          competenceMonth: params.competenceMonth as number | undefined,
-          competenceYear: params.competenceYear as number | undefined,
-          isPaid: params.isPaid as boolean | undefined,
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://tucano-finas.app",
+            "X-Title": "Tucano Finanças",
+          },
+          body: JSON.stringify({
+            model: "qwen/qwen3.5-9b",
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: messageText },
+            ],
+            temperature: 0.3,
+            max_tokens: 500,
+          }),
         },
       );
-    } else if (parsed.action === "query_transactions") {
-      actionResult = await useCases.executeQueryTransactions(ctx, userId, {
-        month: params.month as number | undefined,
-        year: params.year as number | undefined,
-        type: params.type as "income" | "expense" | undefined,
-        limit: params.limit as number | undefined,
-      });
-    } else if (parsed.action === "query_card_transactions") {
-      actionResult = await useCases.executeQueryCardTransactions(ctx, userId, {
-        cardName: params.cardName as string,
-        month: params.month as number | undefined,
-        year: params.year as number | undefined,
-      });
-    } else if (parsed.action === "shopping_list_items") {
-      actionResult = await useCases.executeQueryShoppingListItems(
-        ctx,
-        userId,
-        params.listName as string | undefined,
-      );
-    } else if (parsed.action === "query_all_lists") {
-      actionResult = await useCases.executeQueryAllLists(ctx, userId);
-    } else if (parsed.action === "envelope_create") {
-      actionResult = await useCases.executeEnvelopeCreate(ctx, userId, {
-        name: params.name as string,
-        typeName: params.typeName as string,
-        description: params.description as string | undefined,
-      });
-    } else if (parsed.action === "envelope_list_open") {
-      actionResult = await useCases.executeEnvelopeListOpen(ctx, userId);
-    } else if (parsed.action === "envelope_show") {
-      actionResult = await useCases.executeEnvelopeShow(
-        ctx,
-        userId,
-        params.envelopeName as string,
-      );
-    } else if (parsed.action === "envelope_close") {
-      actionResult = await useCases.executeEnvelopeSetStatus(
-        ctx,
-        userId,
-        params.envelopeName as string,
-        "closed",
-      );
-    } else if (parsed.action === "envelope_reopen") {
-      actionResult = await useCases.executeEnvelopeSetStatus(
-        ctx,
-        userId,
-        params.envelopeName as string,
-        "open",
-      );
-    } else if (parsed.action === "envelope_link_last") {
-      actionResult = await useCases.executeEnvelopeLinkLast(
-        ctx,
-        userId,
-        params.envelopeName as string,
-      );
-    } else if (parsed.action === "unknown") {
-      actionResult =
-        parsed.userMessage ||
-        "Não consegui entender sua solicitação. Pode reformular?";
-    } else {
-      actionResult = `Ação "${parsed.action}" não reconhecida.`;
+      if (response.ok) {
+        const data = await response.json();
+        return data.choices?.[0]?.message?.content ?? null;
+      }
+      console.error("[AI Agent] OpenRouter respondeu", response.status);
+      if (response.status !== 503) return null;
+    } catch {
+      console.error("[AI Agent] OpenRouter inacessível");
     }
-
-    const finalMessage = actionResult || parsed.userMessage;
-
-    await ctx.runMutation(
-      internal.telegramHelpers.addMessageToContextInternal,
-      {
-        userId,
-        role: "assistant",
-        content: finalMessage,
-      },
-    );
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        action: parsed.action,
-        userMessage: finalMessage,
-      }),
-      { status: 200 },
-    );
-  } catch (error) {
-    console.error("[AI Agent] Erro interno:", error);
-    return new Response(
-      JSON.stringify({
-        error: "Erro interno",
-        details: error instanceof Error ? error.message : String(error),
-      }),
-      { status: 500 },
-    );
+    if (attempt < 2)
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
   }
-});
+  return null;
+}
+
+async function runAssistant(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  messageText: string,
+): Promise<string> {
+  await ctx.runMutation(internal.telegramHelpers.addMessageToContextInternal, {
+    userId,
+    role: "user",
+    content: messageText,
+  });
+
+  const categories = await ctx.runQuery(
+    internal.telegramHelpers.getCategoriesInternal,
+    { userId },
+  );
+
+  const cards = await ctx.runQuery(
+    internal.telegramHelpers.getCreditCardsInternal,
+    { userId },
+  );
+
+  const conversationHistory = await ctx.runQuery(
+    internal.telegramHelpers.getUserConversationContextInternal,
+    { userId },
+  );
+
+  const openEnvelopes = await ctx.runQuery(
+    internal.telegramEnvelopes.listOpenInternal,
+    { userId },
+  );
+
+  const categoryList = categories.map((c) => c.name).join(", ");
+  const envelopeList = openEnvelopes
+    .map(
+      (e) =>
+        `${e.name} (tipo ${e.typeName}, ${new Date(e.date).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}${e.description ? `, ${e.description}` : ""})`,
+    )
+    .join("; ");
+  const cardList = cards.map((c) => c.name).join(", ");
+
+  const historyContext =
+    conversationHistory.length > 0
+      ? `\n\n### HISTÓRICO RECENTE (últimas ${conversationHistory.length} mensagens):\n${conversationHistory.map((m) => `${m.role === "user" ? "Usuário" : "Assistente"}: ${m.content}`).join("\n")}`
+      : "";
+
+  const enrichedPrompt = `${SYSTEM_PROMPT}\n\n### CATEGORIAS CADASTRADAS DO USUÁRIO:\n${categoryList || "Nenhuma categoria cadastrada"}\n\n### CARTÕES CADASTRADOS DO USUÁRIO:\n${cardList || "Nenhum cartão cadastrado"}\n\n_use estes nomes de cartões para buscar o cardName correto_\n\n### ENVELOPES ABERTOS DO USUÁRIO:\n${envelopeList || "Nenhum envelope aberto"}${historyContext}`;
+
+  const content = await requestCompletion(enrichedPrompt, messageText);
+  if (!content) return GENERIC_ERROR;
+
+  let parsed: {
+    action: string;
+    params: Record<string, unknown>;
+    userMessage: string;
+  };
+
+  try {
+    const jsonMatch = content.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      throw new Error("No JSON found");
+    }
+    parsed = JSON.parse(jsonMatch[0]);
+  } catch {
+    console.error("[AI Agent] Resposta da IA fora do formato");
+    parsed = {
+      action: "unknown",
+      params: {},
+      userMessage: "Não consegui entender sua solicitação. Pode reformular?",
+    };
+  }
+
+  const rawParams = parsed.params ?? {};
+  const params = parseActionParams(parsed.action, rawParams);
+
+  try {
+    validateActionParams(parsed.action, params);
+  } catch {
+    console.error("[AI Agent] Parâmetros inválidos para a ação");
+    return "Não consegui entender todos os dados. Pode reformular?";
+  }
+
+  let actionResult = "";
+
+  if (parsed.action === "shopping_list_create") {
+    actionResult = await useCases.executeShoppingListCreate(ctx, userId, {
+      name: params.name as string,
+      month: params.month as number | undefined,
+      year: params.year as number | undefined,
+      budgetCents: params.budgetCents as number | undefined,
+    });
+  } else if (parsed.action === "shopping_item_add") {
+    actionResult = await useCases.executeShoppingItemAdd(ctx, userId, {
+      listName: params.listName as string | undefined,
+      name: params.name as string,
+      quantity: params.quantity as number | undefined,
+      unit: params.unit as string | undefined,
+      unitPriceCents: params.unitPriceCents as number | undefined,
+    });
+  } else if (parsed.action === "transaction_add") {
+    actionResult = await useCases.executeTransactionAdd(ctx, userId, {
+      type: params.type as "income" | "expense",
+      amountCents: params.amountCents as number,
+      name: params.name as string,
+      categoryName: params.categoryName as string | undefined,
+      description: params.description as string | undefined,
+      isPaid: params.isPaid as boolean | undefined,
+      competenceMonth: params.competenceMonth as number | undefined,
+      competenceYear: params.competenceYear as number | undefined,
+      envelopeName: params.envelopeName as string | undefined,
+      suggestEnvelope: params.suggestEnvelope as string | undefined,
+    });
+  } else if (parsed.action === "query_month_summary") {
+    actionResult = await useCases.executeQueryMonthSummary(ctx, userId);
+  } else if (parsed.action === "query_active_lists") {
+    actionResult = await useCases.executeQueryActiveLists(ctx, userId);
+  } else if (parsed.action === "query_credit_cards") {
+    actionResult = await useCases.executeQueryCreditCards(ctx, userId);
+  } else if (parsed.action === "query_categories") {
+    actionResult = await useCases.executeQueryCategories(ctx, userId);
+  } else if (parsed.action === "transaction_add_credit") {
+    actionResult = await useCases.executeTransactionAddCredit(ctx, userId, {
+      type: params.type as "income" | "expense",
+      amountCents: params.amountCents as number,
+      name: params.name as string,
+      cardName: params.cardName as string,
+      installments: params.installments as number | undefined,
+      description: params.description as string | undefined,
+      categoryName: params.categoryName as string | undefined,
+      competenceMonth: params.competenceMonth as number | undefined,
+      competenceYear: params.competenceYear as number | undefined,
+      envelopeName: params.envelopeName as string | undefined,
+      suggestEnvelope: params.suggestEnvelope as string | undefined,
+    });
+  } else if (parsed.action === "transaction_add_recurring") {
+    actionResult = await useCases.executeTransactionAddRecurring(ctx, userId, {
+      type: params.type as "income" | "expense",
+      amountCents: params.amountCents as number,
+      name: params.name as string,
+      isSubscription: params.isSubscription as boolean,
+      cardName: params.cardName as string | undefined,
+      description: params.description as string | undefined,
+      categoryName: params.categoryName as string | undefined,
+      competenceMonth: params.competenceMonth as number | undefined,
+      competenceYear: params.competenceYear as number | undefined,
+      isPaid: params.isPaid as boolean | undefined,
+    });
+  } else if (parsed.action === "query_transactions") {
+    actionResult = await useCases.executeQueryTransactions(ctx, userId, {
+      month: params.month as number | undefined,
+      year: params.year as number | undefined,
+      type: params.type as "income" | "expense" | undefined,
+      limit: params.limit as number | undefined,
+    });
+  } else if (parsed.action === "query_card_transactions") {
+    actionResult = await useCases.executeQueryCardTransactions(ctx, userId, {
+      cardName: params.cardName as string,
+      month: params.month as number | undefined,
+      year: params.year as number | undefined,
+    });
+  } else if (parsed.action === "shopping_list_items") {
+    actionResult = await useCases.executeQueryShoppingListItems(
+      ctx,
+      userId,
+      params.listName as string | undefined,
+    );
+  } else if (parsed.action === "query_all_lists") {
+    actionResult = await useCases.executeQueryAllLists(ctx, userId);
+  } else if (parsed.action === "envelope_create") {
+    actionResult = await useCases.executeEnvelopeCreate(ctx, userId, {
+      name: params.name as string,
+      typeName: params.typeName as string,
+      description: params.description as string | undefined,
+    });
+  } else if (parsed.action === "envelope_list_open") {
+    actionResult = await useCases.executeEnvelopeListOpen(ctx, userId);
+  } else if (parsed.action === "envelope_show") {
+    actionResult = await useCases.executeEnvelopeShow(
+      ctx,
+      userId,
+      params.envelopeName as string,
+    );
+  } else if (parsed.action === "envelope_close") {
+    actionResult = await useCases.executeEnvelopeSetStatus(
+      ctx,
+      userId,
+      params.envelopeName as string,
+      "closed",
+    );
+  } else if (parsed.action === "envelope_reopen") {
+    actionResult = await useCases.executeEnvelopeSetStatus(
+      ctx,
+      userId,
+      params.envelopeName as string,
+      "open",
+    );
+  } else if (parsed.action === "envelope_link_last") {
+    actionResult = await useCases.executeEnvelopeLinkLast(
+      ctx,
+      userId,
+      params.envelopeName as string,
+    );
+  } else if (parsed.action === "unknown") {
+    actionResult =
+      parsed.userMessage ||
+      "Não consegui entender sua solicitação. Pode reformular?";
+  } else {
+    actionResult = `Ação "${parsed.action}" não reconhecida.`;
+  }
+
+  const finalMessage = actionResult || parsed.userMessage;
+
+  await ctx.runMutation(internal.telegramHelpers.addMessageToContextInternal, {
+    userId,
+    role: "assistant",
+    content: finalMessage,
+  });
+
+  return finalMessage;
+}
