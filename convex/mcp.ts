@@ -10,6 +10,7 @@ import { potTools } from "./mcpPatrimonio/pots";
 import { gameTools } from "./mcpPatrimonio/game";
 import { reviewTools } from "./mcpPatrimonio/review";
 import { fortressTools } from "./mcpPatrimonio/fortress";
+import { recurringTools } from "./mcpRecurring/tools";
 import { ENVELOPE_RULE, envelopeTools } from "./mcpEnvelopes/tools";
 
 const month = v.optional(v.string());
@@ -535,6 +536,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     ...reviewTools,
     ...fortressTools,
     ...envelopeTools,
+    ...recurringTools,
   },
 });
 

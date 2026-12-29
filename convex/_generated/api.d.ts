@@ -39,6 +39,8 @@ import type * as mcpPatrimonio_game from "../mcpPatrimonio/game.js";
 import type * as mcpPatrimonio_pots from "../mcpPatrimonio/pots.js";
 import type * as mcpPatrimonio_review from "../mcpPatrimonio/review.js";
 import type * as mcpPatrimonio_wishes from "../mcpPatrimonio/wishes.js";
+import type * as mcpRecurring_handlers from "../mcpRecurring/handlers.js";
+import type * as mcpRecurring_tools from "../mcpRecurring/tools.js";
 import type * as mcpTools from "../mcpTools.js";
 import type * as patrimonio_bestiary from "../patrimonio/bestiary.js";
 import type * as patrimonio_chest from "../patrimonio/chest.js";
@@ -107,6 +109,8 @@ declare const fullApi: ApiFromModules<{
   "mcpPatrimonio/pots": typeof mcpPatrimonio_pots;
   "mcpPatrimonio/review": typeof mcpPatrimonio_review;
   "mcpPatrimonio/wishes": typeof mcpPatrimonio_wishes;
+  "mcpRecurring/handlers": typeof mcpRecurring_handlers;
+  "mcpRecurring/tools": typeof mcpRecurring_tools;
   mcpTools: typeof mcpTools;
   "patrimonio/bestiary": typeof patrimonio_bestiary;
   "patrimonio/chest": typeof patrimonio_chest;
