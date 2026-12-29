@@ -227,8 +227,12 @@ export const monthSummary = internalQuery({
         month: formatPeriod(period.month, period.year),
         income: toReais(s.totalIncome),
         expense: toReais(s.totalExpense),
-        balance: toReais(s.balance),
+        received: toReais(s.received),
+        paid: toReais(s.paid),
+        toReceive: toReais(s.toReceive),
         pending: toReais(s.pending),
+        balance: toReais(s.balance),
+        forecast: toReais(s.forecast),
       };
     }),
 });
@@ -517,6 +521,7 @@ export const addTransaction = internalMutation({
     name: v.string(),
     amount: v.number(),
     date: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
     category: v.optional(v.string()),
     card: v.optional(v.string()),
     installments: v.optional(v.number()),
@@ -541,6 +546,8 @@ export const addTransaction = internalMutation({
         );
       if (installments > 1 && args.recurring)
         throw new ConvexError("Use parcelas ou recorrente, não os dois.");
+      if (args.dueDate && args.card)
+        throw new ConvexError("No cartão, o vencimento é o da fatura.");
       const date = parseDate(args.date);
       const card = args.card
         ? await resolveCard(ctx.db, args.userId, args.card)
@@ -562,6 +569,7 @@ export const addTransaction = internalMutation({
         name: args.name,
         amountCents,
         date: date.ms,
+        dueDate: args.dueDate ? parseDate(args.dueDate).ms : undefined,
         categoryId: category?._id,
         status: paid ? "paid" : "pending",
         isCredit: !!card,
@@ -629,6 +637,9 @@ export const editTransaction = internalMutation({
     status: v.optional(vPaidStatus),
     inStats: v.optional(v.boolean()),
     contact: v.optional(v.string()),
+    date: v.optional(v.string()),
+    card: v.optional(v.string()),
+    dueDate: v.optional(v.string()),
   },
   handler: async (ctx, args) =>
     asToolError(async () => {
@@ -648,6 +659,16 @@ export const editTransaction = internalMutation({
           ? null
           : (await resolveContact(ctx.db, args.userId, args.contact))._id;
       }
+      let creditCardId: Id<"creditCards"> | null | undefined;
+      if (args.card !== undefined) {
+        creditCardId = meansNone(args.card)
+          ? null
+          : (await resolveCard(ctx.db, args.userId, args.card))._id;
+      }
+      let dueDate: number | null | undefined;
+      if (args.dueDate !== undefined) {
+        dueDate = meansNone(args.dueDate) ? null : parseDate(args.dueDate).ms;
+      }
       const changes = {
         name: args.name,
         amountCents:
@@ -662,6 +683,9 @@ export const editTransaction = internalMutation({
               : ("pending" as const),
         includeInStats: args.inStats,
         contactId,
+        date: args.date !== undefined ? parseDate(args.date).ms : undefined,
+        creditCardId,
+        dueDate,
       };
       if (Object.values(changes).every((value) => value === undefined))
         throw new ConvexError("Nada para alterar.");

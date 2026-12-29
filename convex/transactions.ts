@@ -1,4 +1,4 @@
-import { v, ObjectType } from "convex/values";
+import { ConvexError, v, ObjectType } from "convex/values";
 import {
   mutation,
   query,
@@ -10,6 +10,14 @@ import { Doc, Id } from "./_generated/dataModel";
 import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
 import { assertEnvelopeForNewTransaction } from "./envelopes";
+import { monthTotals, MonthTotals } from "./lib/monthTotals";
+import { formatDate, partsInSaoPaulo, Period } from "./lib/mcpHelpers";
+import {
+  addMonths,
+  competenceFor,
+  dateInPeriod,
+  invoiceDueDate,
+} from "./lib/period";
 
 export function generateId(): string {
   return Math.random().toString(36).substring(2) + Date.now().toString(36);
@@ -123,7 +131,7 @@ export async function summarizeForUser(
   ctx: QueryCtx,
   userId: Id<"users">,
   args: PeriodArgs,
-) {
+): Promise<MonthTotals> {
   const txs = await ctx.db
     .query("transactions")
     .withIndex("by_user_period", (q) =>
@@ -132,38 +140,15 @@ export async function summarizeForUser(
         .eq("competenceYear", args.year)
         .eq("competenceMonth", args.month),
     )
-    .filter((q) => q.eq(q.field("includeInStats"), true))
     .collect();
-
-  let totalIncome = 0;
-  let totalExpense = 0;
-  let totalPaid = 0;
-  let totalPending = 0;
-
-  for (const tx of txs) {
-    if (tx.type === "income") {
-      totalIncome += tx.amountCents;
-    } else {
-      totalExpense += tx.amountCents;
-      if (tx.status === "paid") totalPaid += tx.amountCents;
-      if (tx.status === "pending") totalPending += tx.amountCents;
-    }
-  }
-
-  return {
-    totalIncome,
-    totalExpense,
-    balance: totalIncome - totalPaid,
-    pending: totalPending,
-  };
+  return monthTotals(txs);
 }
 
 export const summarize = query({
   args: periodArgs,
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId)
-      return { totalIncome: 0, totalExpense: 0, balance: 0, pending: 0 };
+    if (!userId) return monthTotals([]);
     return await summarizeForUser(ctx, userId, args);
   },
 });
@@ -173,6 +158,7 @@ export const addTransactionArgs = {
   name: v.string(),
   amountCents: v.number(),
   date: v.number(),
+  dueDate: v.optional(v.number()),
   categoryId: v.optional(v.id("categories")),
   status: v.union(v.literal("pending"), v.literal("paid")),
   isCredit: v.boolean(),
@@ -186,11 +172,27 @@ export const addTransactionArgs = {
   envelopeId: v.optional(v.id("envelopes")),
 };
 
+interface AddTransactionOptions {
+  competence?: Period;
+}
+
+function dueDateInMonth(
+  dueDate: number | undefined,
+  offset: number,
+): number | undefined {
+  if (dueDate === undefined || offset === 0) return dueDate;
+  const { year, month, day } = partsInSaoPaulo(dueDate);
+  return dateInPeriod(addMonths({ year, month }, offset), day);
+}
+
 export async function addTransactionForUser(
   ctx: MutationCtx,
   userId: Id<"users">,
   args: ObjectType<typeof addTransactionArgs>,
+  options: AddTransactionOptions = {},
 ) {
+  if (args.isCredit && !args.creditCardId)
+    throw new ConvexError("Escolha o cartão da compra.");
   if (args.contactId) {
     await getOwned(ctx.db, args.contactId, userId, "Contato não encontrado");
   }
@@ -206,22 +208,26 @@ export async function addTransactionForUser(
     );
   }
 
-  let closingDay = 1;
-  if (args.isCredit && args.creditCardId) {
-    const card = await getOwned(
-      ctx.db,
-      args.creditCardId,
-      userId,
-      "Cartão não encontrado",
-    );
-    closingDay = card.closingDay;
-  }
-
-  const { competenceMonth, competenceYear } = getCompetence(
-    args.date,
-    args.isCredit,
-    closingDay,
-  );
+  const card =
+    args.isCredit && args.creditCardId
+      ? await getOwned(
+          ctx.db,
+          args.creditCardId,
+          userId,
+          "Cartão não encontrado",
+        )
+      : null;
+  const firstPeriod =
+    options.competence ?? competenceFor(args.date, card?.closingDay);
+  const { month: competenceMonth, year: competenceYear } = firstPeriod;
+  const dueDateAt = (offset: number) =>
+    card
+      ? invoiceDueDate(
+          addMonths(firstPeriod, offset),
+          card.closingDay,
+          card.paymentDay,
+        )
+      : dueDateInMonth(args.dueDate, offset);
 
   if (!args.isRecurring && (!args.installments || args.installments <= 1)) {
     return await ctx.db.insert("transactions", {
@@ -231,10 +237,11 @@ export async function addTransactionForUser(
       description: args.description,
       amountCents: args.amountCents,
       date: args.date,
+      dueDate: dueDateAt(0),
       categoryId: args.categoryId,
       status: args.status,
       isCredit: args.isCredit,
-      creditCardId: args.creditCardId,
+      creditCardId: card?._id,
       contactId: args.contactId,
       envelopeId: args.envelopeId,
       isRecurring: false,
@@ -289,42 +296,33 @@ export async function addTransactionForUser(
   const perInstallment = Math.floor(args.amountCents / installments);
   const lastInstallment =
     args.amountCents - perInstallment * (installments - 1);
-  let m = competenceMonth;
-  let y = competenceYear;
-  const inserts = [];
   for (let i = 0; i < installments; i++) {
-    inserts.push(
-      ctx.db.insert("transactions", {
-        userId,
-        type: args.type,
-        name: args.name,
-        description: args.description,
-        amountCents: i === installments - 1 ? lastInstallment : perInstallment,
-        date: args.date,
-        categoryId: args.categoryId,
-        status: i === 0 ? args.status : "pending",
-        isCredit: args.isCredit,
-        creditCardId: args.creditCardId,
-        contactId: args.contactId,
-        envelopeId: args.envelopeId,
-        isRecurring: false,
-        isSubscription: args.isSubscription,
-        installmentGroupId: groupId,
-        installmentNumber: i + 1,
-        totalInstallments: installments,
-        includeInStats: args.includeInStats,
-        competenceMonth: m,
-        competenceYear: y,
-        createdAt: Date.now(),
-      }),
-    );
-    m++;
-    if (m > 12) {
-      m = 1;
-      y++;
-    }
+    const period = addMonths(firstPeriod, i);
+    await ctx.db.insert("transactions", {
+      userId,
+      type: args.type,
+      name: args.name,
+      description: args.description,
+      amountCents: i === installments - 1 ? lastInstallment : perInstallment,
+      date: args.date,
+      dueDate: dueDateAt(i),
+      categoryId: args.categoryId,
+      status: i === 0 ? args.status : "pending",
+      isCredit: args.isCredit,
+      creditCardId: card?._id,
+      contactId: args.contactId,
+      envelopeId: args.envelopeId,
+      isRecurring: false,
+      isSubscription: args.isSubscription,
+      installmentGroupId: groupId,
+      installmentNumber: i + 1,
+      totalInstallments: installments,
+      includeInStats: args.includeInStats,
+      competenceMonth: period.month,
+      competenceYear: period.year,
+      createdAt: Date.now(),
+    });
   }
-  await Promise.all(inserts);
   return groupId;
 }
 
@@ -417,57 +415,134 @@ export const editTransactionArgs = {
   name: v.optional(v.string()),
   amountCents: v.optional(v.number()),
   description: v.optional(v.string()),
-  categoryId: v.optional(v.id("categories")),
+  categoryId: v.optional(v.union(v.id("categories"), v.null())),
   status: v.optional(v.union(v.literal("pending"), v.literal("paid"))),
   includeInStats: v.optional(v.boolean()),
   contactId: v.optional(v.union(v.id("contacts"), v.null())),
+  date: v.optional(v.number()),
+  creditCardId: v.optional(v.union(v.id("creditCards"), v.null())),
+  dueDate: v.optional(v.union(v.number(), v.null())),
 };
+
+type EditTransactionArgs = ObjectType<typeof editTransactionArgs>;
+type TransactionPatch = Partial<
+  Omit<Doc<"transactions">, "_id" | "_creationTime">
+>;
+
+async function schedulePatch(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  tx: Doc<"transactions">,
+  args: EditTransactionArgs,
+): Promise<TransactionPatch> {
+  const dateChanged =
+    args.date !== undefined && formatDate(args.date) !== formatDate(tx.date);
+  const cardId =
+    args.creditCardId === undefined
+      ? tx.creditCardId
+      : (args.creditCardId ?? undefined);
+  const cardChanged =
+    args.creditCardId !== undefined &&
+    (cardId !== tx.creditCardId || tx.isCredit !== !!cardId);
+  if (
+    (dateChanged || cardChanged) &&
+    (tx.recurringGroupId || tx.recurringRuleId || tx.installmentGroupId)
+  )
+    throw new ConvexError(
+      "Data e cartão de uma parcela ou recorrência não mudam em um mês só.",
+    );
+  if (cardId && args.dueDate !== undefined && args.dueDate !== null)
+    throw new ConvexError("No cartão, o vencimento é o da fatura.");
+
+  const patch: TransactionPatch = {};
+  if (!cardId && args.dueDate !== undefined)
+    patch.dueDate = args.dueDate ?? undefined;
+  if (!dateChanged && !cardChanged) return patch;
+
+  const card = cardId
+    ? await getOwned(ctx.db, cardId, userId, "Cartão não encontrado")
+    : null;
+  const date = dateChanged && args.date !== undefined ? args.date : tx.date;
+  const competence = competenceFor(date, card?.closingDay);
+  patch.date = date;
+  patch.competenceMonth = competence.month;
+  patch.competenceYear = competence.year;
+  if (cardChanged) {
+    patch.isCredit = !!card;
+    patch.creditCardId = card?._id;
+  }
+  if (card)
+    patch.dueDate = invoiceDueDate(
+      competence,
+      card.closingDay,
+      card.paymentDay,
+    );
+  else if (cardChanged) patch.dueDate = args.dueDate ?? undefined;
+  return patch;
+}
 
 export async function editTransactionForUser(
   ctx: MutationCtx,
   userId: Id<"users">,
-  args: ObjectType<typeof editTransactionArgs>,
+  args: EditTransactionArgs,
 ) {
-  await getOwned(ctx.db, args.id, userId, "Transação não encontrada");
-  if (args.categoryId) {
+  const tx = await getOwned(
+    ctx.db,
+    args.id,
+    userId,
+    "Transação não encontrada",
+  );
+  if (args.categoryId)
     await getOwned(ctx.db, args.categoryId, userId, "Categoria não encontrada");
-  }
+  if (args.contactId)
+    await getOwned(ctx.db, args.contactId, userId, "Contato não encontrado");
 
-  const { id, contactId, ...rest } = args;
-  const patch: Record<string, unknown> = { ...rest };
-  if (contactId !== undefined) {
-    if (contactId !== null) {
-      await getOwned(ctx.db, contactId, userId, "Contato não encontrado");
-    }
-    patch.contactId = contactId === null ? undefined : contactId;
-  }
-  await ctx.db.patch(id, patch);
+  const patch = await schedulePatch(ctx, userId, tx, args);
+  if (args.name !== undefined) patch.name = args.name;
+  if (args.amountCents !== undefined) patch.amountCents = args.amountCents;
+  if (args.status !== undefined) patch.status = args.status;
+  if (args.includeInStats !== undefined)
+    patch.includeInStats = args.includeInStats;
+  if (args.description !== undefined)
+    patch.description = args.description || undefined;
+  if (args.categoryId !== undefined)
+    patch.categoryId = args.categoryId ?? undefined;
+  if (args.contactId !== undefined)
+    patch.contactId = args.contactId ?? undefined;
 
-  if (contactId !== undefined) {
-    const tx = await ctx.db.get(id);
-    const groupId = tx?.recurringGroupId ?? tx?.installmentGroupId;
-    if (tx && groupId) {
-      const siblings = await ctx.db
-        .query("transactions")
-        .withIndex(
-          tx.recurringGroupId ? "by_recurring_group" : "by_installment_group",
-          (q) =>
-            tx.recurringGroupId
-              ? q.eq("recurringGroupId", groupId)
-              : q.eq("installmentGroupId", groupId),
-        )
-        .collect();
-      await Promise.all(
-        siblings
-          .filter((t) => t._id !== id && t.userId === userId)
-          .map((t) =>
-            ctx.db.patch(t._id, {
-              contactId: contactId === null ? undefined : contactId,
-            }),
-          ),
-      );
-    }
-  }
+  const changed = (Object.keys(patch) as (keyof TransactionPatch)[]).filter(
+    (key) => patch[key] !== tx[key],
+  );
+  if (tx.recurringRuleId && changed.some((key) => key !== "status"))
+    patch.isRuleOverride = true;
+  await ctx.db.patch(tx._id, patch);
+
+  if (changed.includes("contactId") && !tx.recurringRuleId)
+    await shareContactWithGroup(ctx, tx, patch.contactId);
+}
+
+async function shareContactWithGroup(
+  ctx: MutationCtx,
+  tx: Doc<"transactions">,
+  contactId: Id<"contacts"> | undefined,
+) {
+  const groupId = tx.recurringGroupId ?? tx.installmentGroupId;
+  if (!groupId) return;
+  const siblings = await ctx.db
+    .query("transactions")
+    .withIndex(
+      tx.recurringGroupId ? "by_recurring_group" : "by_installment_group",
+      (q) =>
+        tx.recurringGroupId
+          ? q.eq("recurringGroupId", groupId)
+          : q.eq("installmentGroupId", groupId),
+    )
+    .collect();
+  await Promise.all(
+    siblings
+      .filter((t) => t._id !== tx._id && t.userId === tx.userId)
+      .map((t) => ctx.db.patch(t._id, { contactId })),
+  );
 }
 
 export const editTransaction = mutation({
