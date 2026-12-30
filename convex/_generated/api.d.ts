@@ -36,6 +36,7 @@ import type * as lib_patrimonio from "../lib/patrimonio.js";
 import type * as lib_period from "../lib/period.js";
 import type * as lib_pix from "../lib/pix.js";
 import type * as lib_recurrence from "../lib/recurrence.js";
+import type * as lib_widgetCrypto from "../lib/widgetCrypto.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpEnvelopes_handlers from "../mcpEnvelopes/handlers.js";
 import type * as mcpEnvelopes_tools from "../mcpEnvelopes/tools.js";
@@ -51,6 +52,8 @@ import type * as mcpRecurring_tools from "../mcpRecurring/tools.js";
 import type * as mcpTools from "../mcpTools.js";
 import type * as mcpUpcoming_handlers from "../mcpUpcoming/handlers.js";
 import type * as mcpUpcoming_tools from "../mcpUpcoming/tools.js";
+import type * as mcpWidget_handlers from "../mcpWidget/handlers.js";
+import type * as mcpWidget_tools from "../mcpWidget/tools.js";
 import type * as patrimonio_bestiary from "../patrimonio/bestiary.js";
 import type * as patrimonio_chest from "../patrimonio/chest.js";
 import type * as patrimonio_core from "../patrimonio/core.js";
@@ -81,6 +84,8 @@ import type * as telegramWebhook from "../telegramWebhook.js";
 import type * as transactions from "../transactions.js";
 import type * as upcoming from "../upcoming.js";
 import type * as users from "../users.js";
+import type * as widget from "../widget.js";
+import type * as widgetHttp from "../widgetHttp.js";
 
 import type {
   ApiFromModules,
@@ -117,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   "lib/period": typeof lib_period;
   "lib/pix": typeof lib_pix;
   "lib/recurrence": typeof lib_recurrence;
+  "lib/widgetCrypto": typeof lib_widgetCrypto;
   mcp: typeof mcp;
   "mcpEnvelopes/handlers": typeof mcpEnvelopes_handlers;
   "mcpEnvelopes/tools": typeof mcpEnvelopes_tools;
@@ -132,6 +138,8 @@ declare const fullApi: ApiFromModules<{
   mcpTools: typeof mcpTools;
   "mcpUpcoming/handlers": typeof mcpUpcoming_handlers;
   "mcpUpcoming/tools": typeof mcpUpcoming_tools;
+  "mcpWidget/handlers": typeof mcpWidget_handlers;
+  "mcpWidget/tools": typeof mcpWidget_tools;
   "patrimonio/bestiary": typeof patrimonio_bestiary;
   "patrimonio/chest": typeof patrimonio_chest;
   "patrimonio/core": typeof patrimonio_core;
@@ -162,6 +170,8 @@ declare const fullApi: ApiFromModules<{
   transactions: typeof transactions;
   upcoming: typeof upcoming;
   users: typeof users;
+  widget: typeof widget;
+  widgetHttp: typeof widgetHttp;
 }>;
 
 /**

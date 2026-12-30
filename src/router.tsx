@@ -9,6 +9,7 @@ import { PatrimonioPage } from "./pages/PatrimonioPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { McpConsentPage } from "./pages/McpConsentPage";
+import { WidgetConnectPage } from "./pages/WidgetConnectPage";
 import { ConnectAiPage } from "./pages/ConnectAiPage";
 import { CallbackPage } from "./pages/CallbackPage";
 import { EnvelopePage } from "./pages/EnvelopePage";
@@ -23,6 +24,10 @@ export const router = createBrowserRouter([
   {
     path: "/mcp/consent",
     element: <McpConsentPage />,
+  },
+  {
+    path: "/widget",
+    element: <WidgetConnectPage />,
   },
   {
     path: "/",

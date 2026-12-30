@@ -10,7 +10,7 @@ import { ShieldCheck, ShieldAlert, Check } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { SignInForm } from "../SignInForm";
 
-function isFramed(): boolean {
+export function isFramed(): boolean {
   try {
     return window.top !== window.self;
   } catch {
@@ -18,7 +18,7 @@ function isFramed(): boolean {
   }
 }
 
-function Shell({ children }: { children: React.ReactNode }): JSX.Element {
+export function Shell({ children }: { children: React.ReactNode }): JSX.Element {
   return (
     <div className="min-h-screen flex items-center justify-center bg-surface-page p-6">
       <div className="w-full max-w-md mx-auto">
@@ -31,7 +31,7 @@ function Shell({ children }: { children: React.ReactNode }): JSX.Element {
   );
 }
 
-function Message({
+export function Message({
   title,
   text,
 }: {
