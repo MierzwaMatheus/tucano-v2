@@ -928,6 +928,8 @@ function ListDetail({
                 if (!form.name.trim() || !form.price) return;
                 await updateItem({
                   id: editingItem._id,
+                  name: form.name.trim(),
+                  unit: form.unit,
                   quantity: parseFloat(form.quantity) || 1,
                   unitPriceCents: toCents(parseFloat(form.price) || 0),
                   brand: form.brand || undefined,
