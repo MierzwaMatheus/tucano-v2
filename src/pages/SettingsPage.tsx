@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ExternalLink, User, Tag, Users, ChevronRight, Mail, RefreshCw } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { ConnectedAgents } from "../components/ConnectedAgents";
+import { ConnectedWidgets } from "../components/ConnectedWidgets";
 import { DueNoticeSettings } from "../components/DueNoticeSettings";
 import { gatekeyFront } from "../lib/gatekey";
 
@@ -95,6 +96,8 @@ export function SettingsPage() {
       </Link>
 
       <DueNoticeSettings />
+
+      <ConnectedWidgets />
 
       <ConnectedAgents />
 

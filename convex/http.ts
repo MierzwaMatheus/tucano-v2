@@ -5,6 +5,7 @@ import { gatekeyConfig } from "./lib/gatekey";
 import { auth } from "./auth";
 import { mcp } from "./mcp";
 import router from "./router";
+import { connectWidget, widgetLimits } from "./widgetHttp";
 
 const http = router;
 
@@ -29,5 +30,8 @@ http.route({
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   }),
 });
+
+http.route({ path: "/widget/token", method: "POST", handler: connectWidget });
+http.route({ path: "/widget/limits", method: "GET", handler: widgetLimits });
 
 export default http;

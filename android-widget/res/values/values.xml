@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tucano Widget</string>
+    <string name="widget_name">Limites do mês</string>
+    <string name="widget_description">Quanto falta para chegar em cada limite</string>
+    <color name="page">#0B0D10</color>
+    <color name="card">#15181C</color>
+    <color name="track">#2A2F36</color>
+    <color name="text">#F4F6F8</color>
+    <color name="muted">#A3ABB5</color>
+    <color name="ok">#2BD97F</color>
+    <color name="warn">#FFB020</color>
+    <color name="over">#FF5C5C</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/ok</item>
+    </style>
+</resources>

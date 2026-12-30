@@ -17,4 +17,5 @@
 - **Períodos e datas**: só por `convex/lib/period.ts`.
 - **Limite por categoria**: `convex/categoryLimits.ts`. O mês do gasto sai só de `budgetMonth` (`convex/lib/budgetMonth.ts`): data da compra, não a fatura; parcela N conta N-1 meses depois; recorrência conta no mês da cobrança. `categoryLimitChanges` guarda cada mudança (`null` tira o limite), que vale do mês atual em diante. Recomeça igual todo mês.
 - **Aviso de limite**: na hora, depois de gasto novo ou aumentado, aos 80% e ao passar de 100%, uma vez por mês cada (`categoryLimitNotices`). A geração automática das recorrências não avisa. Envio que falha apaga o registro e libera o próximo gasto a avisar.
+- **Widget Android dos limites**: `android-widget/` (Java puro; `./build.sh prod` gera o APK, `VERSION=2` para atualizar; a chave de assinatura fica em `~/Android/keys`, fora do repo, e sem ela não dá para atualizar o app instalado). Conecta uma vez em `/widget` (`convex/widget.ts`), recebe um token que só lê `/widget/limits` e é cortado em Ajustes ou por `disconnect_widget`.
 - Função nova na tela leva a tool MCP junto, com valores em reais.

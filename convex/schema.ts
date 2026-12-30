@@ -19,6 +19,25 @@ const applicationTables = {
     revokedAt: v.number(),
   }).index("by_sub", ["sub"]),
 
+  widgetCodes: defineTable({
+    userId: v.id("users"),
+    codeHash: v.string(),
+    challenge: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_code", ["codeHash"])
+    .index("by_user", ["userId"]),
+
+  widgetDevices: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    tokenHash: v.string(),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+  })
+    .index("by_token", ["tokenHash"])
+    .index("by_user", ["userId"]),
+
   users: defineTable({
     email: v.string(),
     name: v.optional(v.string()),
