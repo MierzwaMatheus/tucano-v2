@@ -13,6 +13,7 @@ import { getAuthUserId } from "./lib/currentUser";
 import { getOwned, requireUserId } from "./lib/ownership";
 import { formatPeriod, partsInSaoPaulo, type Period } from "./lib/mcpHelpers";
 import { addMonths, periodIndex } from "./lib/period";
+import { noticeNewExpense } from "./categoryLimits";
 import {
   competenceOf,
   encodeField,
@@ -366,6 +367,8 @@ export async function createRuleForUser(
   });
   const rule = await ownedRule(ctx.db, userId, ruleId);
   await generateFrom(ctx, rule, start, firstStatus);
+  if (rule.type === "expense" && rule.includeInStats)
+    await noticeNewExpense(ctx, userId, rule.categoryId, args);
   return ruleId;
 }
 

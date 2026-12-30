@@ -267,6 +267,24 @@ const applicationTables = {
     .index("by_user", ["userId"])
     .index("by_user_type", ["userId", "type"]),
 
+  categoryLimitChanges: defineTable({
+    userId: v.id("users"),
+    categoryId: v.id("categories"),
+    limitCents: v.union(v.number(), v.null()),
+    fromMonth: v.number(),
+    fromYear: v.number(),
+    createdAt: v.number(),
+  }).index("by_category_from", ["categoryId", "fromYear", "fromMonth"]),
+
+  categoryLimitNotices: defineTable({
+    userId: v.id("users"),
+    categoryId: v.id("categories"),
+    month: v.number(),
+    year: v.number(),
+    percent: v.number(),
+    createdAt: v.number(),
+  }).index("by_category_period", ["categoryId", "year", "month"]),
+
   wishes: defineTable({
     userId: v.id("users"),
     name: v.string(),

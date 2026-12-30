@@ -11,6 +11,7 @@ import { gameTools } from "./mcpPatrimonio/game";
 import { reviewTools } from "./mcpPatrimonio/review";
 import { fortressTools } from "./mcpPatrimonio/fortress";
 import { recurringTools } from "./mcpRecurring/tools";
+import { limitTools } from "./mcpLimits/tools";
 import { upcomingTools } from "./mcpUpcoming/tools";
 import { ENVELOPE_RULE, envelopeTools } from "./mcpEnvelopes/tools";
 
@@ -33,6 +34,7 @@ Como o app se comporta:
 - Fatura: o mês dela é o do fechamento. Pagamento parcial não quita lançamento nenhum; receita no cartão é estorno e abate do total. Compra lançada depois da fatura paga reabre só a diferença.
 - Vencimento (dueDate): opcional à vista; no cartão é sempre o da fatura. Trocar data ou cartão em edit_transaction recalcula o mês e o vencimento; em parcela ou recorrência, data e cartão não mudam em um mês só.
 - O que vence primeiro ou está atrasado: list_upcoming. Aviso diário no Telegram, às 8h: get_due_notice e set_due_notice.
+- Limite por categoria: list_category_limits, get_category_limit e set_category_limit. Conta pela data da compra (não pela fatura), uma parcela por mês, com as contas fixas desde o dia 1º, e recomeça igual todo mês. O Telegram avisa sozinho, depois de um gasto novo, aos 80% e ao passar do limite, uma vez por mês cada.
 - Nome ambíguo ou não encontrado volta como erro com as opções e nada é gravado: escolha a opção certa ou pergunte ao usuário.
 - Lista de compras: marcar o ÚLTIMO item como comprado conclui a lista e lança a despesa sozinho. Não lance essa compra de novo com add_transaction. Desmarcar um item ou reabrir a lista apaga essa despesa.
 - complete_shopping_list lança o total da lista (todos os itens, comprados ou não). Editar ou apagar item de lista concluída atualiza a despesa dela. Apagar uma lista não apaga a despesa que ela lançou.
@@ -540,10 +542,12 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     edit_shopping_item: tool({
       title: "Editar item da lista",
       description:
-        "Altera quantidade, preço unitário, marca ou categoria de um item.",
+        "Altera nome (name), unidade, quantidade, preço unitário, marca ou categoria de um item.",
       args: {
         list: v.string(),
         item: v.string(),
+        name: v.optional(v.string()),
+        unit: v.optional(v.string()),
         quantity: v.optional(v.number()),
         price: v.optional(v.number()),
         brand: v.optional(v.string()),
@@ -589,6 +593,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     ...envelopeTools,
     ...recurringTools,
     ...upcomingTools,
+    ...limitTools,
   },
 });
 

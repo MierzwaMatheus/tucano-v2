@@ -24,6 +24,7 @@ import {
   invoiceDueDate,
   periodIndex,
 } from "./lib/period";
+import { noticeNewExpense } from "./categoryLimits";
 import { createRuleForUser, deleteOccurrenceForUser } from "./recurring";
 
 export function generateId(): string {
@@ -190,7 +191,7 @@ export async function addTransactionForUser(
       : dueDateInMonth(args.dueDate, offset);
 
   if (!args.isRecurring && (!args.installments || args.installments <= 1)) {
-    return await ctx.db.insert("transactions", {
+    const id = await ctx.db.insert("transactions", {
       userId,
       type: args.type,
       name: args.name,
@@ -211,6 +212,8 @@ export async function addTransactionForUser(
       competenceYear,
       createdAt: Date.now(),
     });
+    await noticeAdded(ctx, userId, args);
+    return id;
   }
 
   if (args.isRecurring) {
@@ -276,7 +279,17 @@ export async function addTransactionForUser(
       createdAt: Date.now(),
     });
   }
+  await noticeAdded(ctx, userId, args);
   return groupId;
+}
+
+async function noticeAdded(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  args: ObjectType<typeof addTransactionArgs>,
+): Promise<void> {
+  if (args.type === "expense" && args.includeInStats)
+    await noticeNewExpense(ctx, userId, args.categoryId, args);
 }
 
 export const addTransaction = mutation({
@@ -413,6 +426,19 @@ export async function editTransactionForUser(
   if (tx.recurringRuleId && changed.some((key) => key !== "status"))
     patch.isRuleOverride = true;
   await ctx.db.patch(tx._id, patch);
+
+  const edited = { ...tx, ...patch };
+  const raisesSpending =
+    edited.amountCents > tx.amountCents ||
+    (["categoryId", "date", "includeInStats"] as const).some((key) =>
+      changed.includes(key),
+    );
+  if (edited.type === "expense" && edited.includeInStats && raisesSpending)
+    await noticeNewExpense(ctx, userId, edited.categoryId, {
+      name: edited.name,
+      amountCents: edited.amountCents,
+      date: edited.date,
+    });
 
   if (changed.includes("contactId") && !tx.recurringRuleId)
     await shareContactWithGroup(ctx, tx, patch.contactId);
