@@ -3,6 +3,9 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { Id } from "../../convex/_generated/dataModel";
 import { Plus, Tag, Pencil, X, Check } from "lucide-react";
+import { CategoryLimitField } from "../components/limits/CategoryLimitField";
+import { parseBRL } from "../lib/currency";
+import { errorMessage } from "../lib/errors";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   FloatingActionButton,
@@ -59,10 +62,13 @@ export function CategoriesPage() {
   const categories = useQuery(api.categories.list, {}) ?? [];
   const createCategory = useMutation(api.categories.create);
   const updateCategory = useMutation(api.categories.update);
+  const setCategoryLimit = useMutation(api.categoryLimits.set);
   const deactivateCategory = useMutation(api.categories.deactivate);
 
   const [showCreate, setShowCreate] = useState(false);
   const [editTarget, setEditTarget] = useState<Id<"categories"> | null>(null);
+  const [limitText, setLimitText] = useState<string | null>(null);
+  const [editError, setEditError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Id<"categories"> | null>(
     null,
   );
@@ -81,6 +87,7 @@ export function CategoriesPage() {
     icon: CATEGORY_ICONS[0],
   });
 
+  const editType = categories.find((c) => c._id === editTarget)?.type;
   const filtered = filterType
     ? categories.filter((c) => c.type === filterType)
     : categories;
@@ -109,6 +116,8 @@ export function CategoriesPage() {
     icon?: string;
   }) {
     setEditTarget(cat._id);
+    setLimitText(null);
+    setEditError("");
     setEditForm({
       name: cat.name,
       color: cat.color ?? CATEGORY_COLORS[0],
@@ -118,13 +127,22 @@ export function CategoriesPage() {
 
   async function handleEdit() {
     if (!editTarget || !editForm.name.trim()) return;
-    await updateCategory({
-      id: editTarget,
-      name: editForm.name.trim(),
-      color: editForm.color,
-      icon: editForm.icon,
-    });
-    setEditTarget(null);
+    try {
+      if (limitText !== null)
+        await setCategoryLimit({
+          categoryId: editTarget,
+          limitCents: parseBRL(limitText) || null,
+        });
+      await updateCategory({
+        id: editTarget,
+        name: editForm.name.trim(),
+        color: editForm.color,
+        icon: editForm.icon,
+      });
+      setEditTarget(null);
+    } catch (error) {
+      setEditError(errorMessage(error));
+    }
   }
 
   return (
@@ -445,6 +463,18 @@ export function CategoriesPage() {
                 ))}
               </div>
             </div>
+            {editTarget && (editType === "expense" || editType === "all") && (
+              <CategoryLimitField
+                categoryId={editTarget}
+                value={limitText}
+                onChange={setLimitText}
+              />
+            )}
+            {editError && (
+              <p role="alert" className="text-status-error text-sm">
+                {editError}
+              </p>
+            )}
             <div className="flex gap-3">
               <button
                 type="button"

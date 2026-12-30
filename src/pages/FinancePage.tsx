@@ -54,6 +54,7 @@ import {
 import { OpenEnvelopesStrip } from "../components/envelopes/OpenEnvelopesStrip";
 import { AddChooser } from "../components/envelopes/AddChooser";
 import { EnvelopeForm } from "../components/envelopes/EnvelopeForm";
+import { MonthLimits } from "../components/limits/MonthLimits";
 import { UpcomingDues } from "../components/UpcomingDues";
 import { ENVELOPE_LABELS } from "../lib/envelopes";
 
@@ -91,6 +92,7 @@ export function FinancePage() {
     api.upcoming.list,
     isCurrentMonth ? { days: UPCOMING_DAYS } : "skip",
   );
+  const limits = useQuery(api.categoryLimits.list, { month, year });
   const categories = useQuery(api.categories.list, {}) ?? [];
   const creditCards = useQuery(api.creditCards.list) ?? [];
   const contacts = useQuery(api.contacts.list, {}) ?? [];
@@ -240,6 +242,15 @@ export function FinancePage() {
             color="text-status-warning"
           />
         </div>
+      )}
+
+      {limits && (
+        <MonthLimits
+          key={`${year}-${month}`}
+          limits={limits}
+          month={month}
+          year={year}
+        />
       )}
 
       {upcoming && <UpcomingDues payables={upcoming.payables} />}
