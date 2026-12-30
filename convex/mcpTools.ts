@@ -1347,6 +1347,8 @@ export const editShoppingItem = internalMutation({
     userId,
     list: v.string(),
     item: v.string(),
+    name: v.optional(v.string()),
+    unit: v.optional(v.string()),
     quantity: v.optional(v.number()),
     price: v.optional(v.number()),
     brand: v.optional(v.string()),
@@ -1360,6 +1362,8 @@ export const editShoppingItem = internalMutation({
         ? await resolveCategory(ctx.db, args.userId, args.category, "shopping")
         : undefined;
       if (
+        args.name === undefined &&
+        args.unit === undefined &&
         args.quantity === undefined &&
         args.price === undefined &&
         args.brand === undefined &&
@@ -1368,6 +1372,8 @@ export const editShoppingItem = internalMutation({
         throw new ConvexError("Nada para alterar.");
       await updateItemForUser(ctx, args.userId, {
         id: item._id,
+        name: args.name,
+        unit: args.unit,
         quantity: args.quantity,
         unitPriceCents:
           args.price !== undefined ? toCents(args.price, "Preço") : undefined,
@@ -1378,6 +1384,7 @@ export const editShoppingItem = internalMutation({
       return {
         list: list.name,
         item: after.name,
+        unit: after.unit,
         quantity: after.quantity,
         unitPrice: toReais(after.unitPriceCents),
         total: toReais(after.totalCents),

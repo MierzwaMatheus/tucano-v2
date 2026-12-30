@@ -1,4 +1,4 @@
-import { v, ObjectType } from "convex/values";
+import { ConvexError, v, ObjectType } from "convex/values";
 import { mutation, MutationCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { getOwned, requireUserId } from "./lib/ownership";
@@ -172,6 +172,8 @@ export const togglePurchased = mutation({
 
 export const updateItemArgs = {
   id: v.id("shoppingItems"),
+  name: v.optional(v.string()),
+  unit: v.optional(v.string()),
   quantity: v.optional(v.number()),
   unitPriceCents: v.optional(v.number()),
   brand: v.optional(v.string()),
@@ -187,12 +189,16 @@ export async function updateItemForUser(
   if (args.categoryId)
     await getOwned(ctx.db, args.categoryId, userId, "Categoria não encontrada");
 
+  const name = args.name === undefined ? item.name : args.name.trim();
+  if (!name) throw new ConvexError("Informe o nome.");
   const newQty = args.quantity ?? item.quantity;
   const newPrice = args.unitPriceCents ?? item.unitPriceCents;
   const newTotal = Math.round(newQty * newPrice);
   const delta = newTotal - item.totalCents;
 
   await ctx.db.patch(args.id, {
+    name,
+    unit: args.unit ?? item.unit,
     quantity: newQty,
     unitPriceCents: newPrice,
     totalCents: newTotal,
